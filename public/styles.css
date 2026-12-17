@@ -658,6 +658,22 @@ button.danger {
   cursor: pointer;
 }
 
+.change-diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.change-diff .change-old {
+  color: var(--text-dim);
+}
+
+.change-arrow {
+  color: var(--text-dim);
+}
+
 .image-lightbox-overlay {
   cursor: zoom-out;
 }

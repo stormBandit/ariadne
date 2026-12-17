@@ -78,3 +78,18 @@ CREATE TABLE content_changelog (
   avg_view_duration_after   INTEGER,  -- seconds
   created_at                TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Latest known thumbnail per video, used by the YouTube sync to detect
+-- thumbnail changes. YouTube serves a replaced thumbnail at the same URL, so
+-- youtube_videos.thumbnail_url can't reveal a change — the sync hashes the
+-- image bytes instead. `snapshot` is the image itself (mqdefault, as a data
+-- URL), kept because the old image disappears from YouTube's CDN once it's
+-- replaced; it becomes a changelog row's old_value when the next change lands.
+-- Kept out of youtube_videos so GET /api/content's `v.*` doesn't ship ~25KB
+-- of image data per row.
+CREATE TABLE video_thumbnails (
+  video_id    TEXT PRIMARY KEY REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
+  image_hash  TEXT NOT NULL,  -- SHA-256 hex of the image bytes
+  snapshot    TEXT NOT NULL,  -- data:image/jpeg;base64,...
+  updated_at  TEXT NOT NULL
+);

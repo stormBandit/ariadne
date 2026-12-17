@@ -14,7 +14,8 @@ app.get('/api/content', async (c) => {
   // {title,thumbnail}_test_status/_end_date reflect the most recently created
   // test of each type for the video (if any) — the dashboard derives the
   // "In Progress / Inconclusive / Conclusive" badges from these columns
-  // rather than joining full test rows.
+  // rather than joining full test rows. test_titles holds every title-test
+  // variant (newline-separated) so the dashboard search can match them.
   const latest = (type: string, col: string) =>
     `(SELECT t.${col} FROM tests t WHERE t.content_id = v.video_id AND t.test_type = '${type}'
         ORDER BY t.created_at DESC, t.id DESC LIMIT 1)`;
@@ -23,7 +24,10 @@ app.get('/api/content', async (c) => {
        ${latest('title', 'status')} AS title_test_status,
        ${latest('title', 'end_date')} AS title_test_end_date,
        ${latest('thumbnail', 'status')} AS thumbnail_test_status,
-       ${latest('thumbnail', 'end_date')} AS thumbnail_test_end_date
+       ${latest('thumbnail', 'end_date')} AS thumbnail_test_end_date,
+       (SELECT group_concat(tv.value, char(10)) FROM test_variants tv
+          JOIN tests t ON t.id = tv.test_id
+          WHERE t.content_id = v.video_id AND t.test_type = 'title') AS test_titles
      FROM youtube_videos v
      ORDER BY v.publish_date DESC NULLS LAST, v.created_at DESC`
   ).all();
@@ -69,7 +73,16 @@ app.get('/api/content/:id', async (c) => {
     ...test,
     variants: variants.filter((v) => v.test_id === test.id),
   }));
-  return c.json({ ...content, links, messages, keywords, tests: testsWithVariants });
+  // Thumbnail rows with no old_value are from the initial thumbnail_url
+  // backfill (stored for the first time, not changed), so they're excluded.
+  const { results: changelog } = await c.env.DB.prepare(
+    `SELECT * FROM content_changelog
+     WHERE video_id = ? AND NOT (change_type = 'thumbnail' AND old_value IS NULL)
+     ORDER BY changed_at DESC, id DESC`
+  )
+    .bind(id)
+    .all();
+  return c.json({ ...content, links, messages, keywords, tests: testsWithVariants, changelog });
 });
 
 app.put('/api/content/:id', async (c) => {

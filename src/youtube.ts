@@ -146,7 +146,49 @@ export interface SyncResult {
   insertedTitles: string[];
 }
 
-type ContentChange = { type: 'title' | 'thumbnail'; oldValue: string | null; newValue: string };
+type ContentChange =
+  | { type: 'title'; oldValue: string; newValue: string }
+  // oldValue/newValue are thumbnail snapshots (data URLs) — see fetchThumbnailSnapshot.
+  | { type: 'thumbnail'; oldValue: string; newValue: string; hash: string };
+
+interface ThumbnailSnapshot {
+  hash: string;
+  dataUrl: string;
+}
+
+// YouTube serves a replaced thumbnail at the exact same URL
+// (i.ytimg.com/vi/<id>/...), so a thumbnail_url comparison can never see a
+// thumbnail change. Instead we fetch the small mqdefault image (320x180,
+// ~20KB), hash its bytes, and compare against the stored hash in
+// video_thumbnails. The image itself is kept as a data URL because the old
+// version is gone from YouTube's CDN the moment it's replaced — without a
+// snapshot the Change History tab couldn't show what it changed from.
+// Returns null on any fetch failure, so one missing image never fails a sync.
+async function fetchThumbnailSnapshot(videoId: string): Promise<ThumbnailSnapshot | null> {
+  try {
+    const res = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`);
+    if (!res.ok) return null;
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    const hash = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const contentType = res.headers.get('content-type') || 'image/jpeg';
+    return { hash, dataUrl: `data:${contentType};base64,${btoa(binary)}` };
+  } catch {
+    return null;
+  }
+}
+
+function upsertThumbnailStatement(db: D1Database, videoId: string, snapshot: ThumbnailSnapshot) {
+  return db
+    .prepare(
+      `INSERT INTO video_thumbnails (video_id, image_hash, snapshot, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (video_id) DO UPDATE SET image_hash = excluded.image_hash, snapshot = excluded.snapshot,
+         updated_at = excluded.updated_at`
+    )
+    .bind(videoId, snapshot.hash, snapshot.dataUrl, new Date().toISOString());
+}
 
 // Applies a video's detected title/thumbnail changes and writes their
 // content_changelog rows in a single D1 batch, so the stored value and its
@@ -155,11 +197,9 @@ async function applyContentChanges(db: D1Database, videoId: string, changes: Con
   if (changes.length === 0) return;
   const changedAt = new Date().toISOString();
   const statements = changes.flatMap((change) => [
-    db
-      .prepare(
-        `UPDATE youtube_videos SET ${change.type === 'title' ? 'title' : 'thumbnail_url'} = ? WHERE video_id = ?`
-      )
-      .bind(change.newValue, videoId),
+    change.type === 'title'
+      ? db.prepare('UPDATE youtube_videos SET title = ? WHERE video_id = ?').bind(change.newValue, videoId)
+      : upsertThumbnailStatement(db, videoId, { hash: change.hash, dataUrl: change.newValue }),
     db
       .prepare(
         `INSERT INTO content_changelog (video_id, changed_at, change_type, old_value, new_value)
@@ -180,17 +220,28 @@ async function reclassifyExisting(
   apiKey: string
 ): Promise<{ reclassified: number; changelogged: number }> {
   const { results } = await db
-    .prepare('SELECT video_id, title, thumbnail_url FROM youtube_videos')
-    .all<{ video_id: string; title: string; thumbnail_url: string | null }>();
+    .prepare(
+      `SELECT v.video_id, v.title, v.thumbnail_url, t.image_hash, t.snapshot
+       FROM youtube_videos v LEFT JOIN video_thumbnails t ON t.video_id = v.video_id`
+    )
+    .all<{
+      video_id: string;
+      title: string;
+      thumbnail_url: string | null;
+      image_hash: string | null;
+      snapshot: string | null;
+    }>();
 
   const videoIds = results.map((r) => r.video_id);
 
-  const [resolvedUrls, videoDetails] = await Promise.all([
+  const [resolvedUrls, videoDetails, thumbnails] = await Promise.all([
     Promise.all(videoIds.map(async (id) => ({ videoId: id, ...(await resolveVideoUrl(id)) }))),
     fetchVideoDetails(apiKey, videoIds),
+    Promise.all(videoIds.map(async (id) => [id, await fetchThumbnailSnapshot(id)] as const)),
   ]);
 
   const urlMap = new Map(resolvedUrls.map((r) => [r.videoId, r]));
+  const thumbnailMap = new Map(thumbnails);
 
   let reclassified = 0;
   let changelogged = 0;
@@ -209,16 +260,32 @@ async function reclassifyExisting(
       if (meta.changes > 0) reclassified++;
     }
 
+    // The URL itself isn't a change signal (see fetchThumbnailSnapshot), but
+    // it can still move (e.g. high -> maxres once YouTube generates it), so
+    // keep it current without logging anything.
+    if (details?.thumbnailUrl && details.thumbnailUrl !== row.thumbnail_url) {
+      await db
+        .prepare('UPDATE youtube_videos SET thumbnail_url = ? WHERE video_id = ?')
+        .bind(details.thumbnailUrl, row.video_id)
+        .run();
+    }
+
     const changes: ContentChange[] = [];
     if (details?.title && details.title !== row.title) {
       changes.push({ type: 'title', oldValue: row.title, newValue: details.title });
     }
-    if (details?.thumbnailUrl && details.thumbnailUrl !== row.thumbnail_url) {
-      changes.push({ type: 'thumbnail', oldValue: row.thumbnail_url, newValue: details.thumbnailUrl });
+    const snapshot = thumbnailMap.get(row.video_id);
+    if (snapshot && row.image_hash && row.snapshot && snapshot.hash !== row.image_hash) {
+      changes.push({ type: 'thumbnail', oldValue: row.snapshot, newValue: snapshot.dataUrl, hash: snapshot.hash });
     }
     if (changes.length > 0) {
       await applyContentChanges(db, row.video_id, changes);
       changelogged += changes.length;
+    }
+    // First time we've seen this video's thumbnail: record a baseline to diff
+    // future syncs against. Nothing to log — there's no "before" yet.
+    if (snapshot && !row.image_hash) {
+      await upsertThumbnailStatement(db, row.video_id, snapshot).run();
     }
   }
 
@@ -243,19 +310,18 @@ export async function syncYouTubeUploads(
 
   for (const video of videos) {
     const existing = await db
-      .prepare('SELECT title, thumbnail_url FROM youtube_videos WHERE video_id = ?')
+      .prepare('SELECT title FROM youtube_videos WHERE video_id = ?')
       .bind(video.videoId)
-      .first<{ title: string; thumbnail_url: string | null }>();
+      .first<{ title: string }>();
 
     if (existing) {
       result.skipped++;
 
+      // Thumbnail changes are detected by reclassifyExisting below, which
+      // checks every stored video (this one included).
       const changes: ContentChange[] = [];
       if (video.title !== existing.title) {
         changes.push({ type: 'title', oldValue: existing.title, newValue: video.title });
-      }
-      if (video.thumbnailUrl && video.thumbnailUrl !== existing.thumbnail_url) {
-        changes.push({ type: 'thumbnail', oldValue: existing.thumbnail_url, newValue: video.thumbnailUrl });
       }
       if (changes.length > 0) {
         await applyContentChanges(db, video.videoId, changes);
