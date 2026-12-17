@@ -38,24 +38,30 @@ out: the nav's Sync button needed wiring on both pages, not just the dashboard (
 `node --check`, a full `qs()`-id-vs-HTML audit (zero mismatches), tab-key matching, and the full backend suite
 (40/40, untouched). Full done-check is in the "Done-check for this phase" list under UI Revamp — recommend an
 actual visual pass before calling this fully shipped.
-In progress: Auto-Changelog Step 4 (the real Change History list, wired to `content_changelog` data) can now
-be built on top of the new placeholder tab — no longer blocked on "no UI revamp," since that's done. Not
-started yet.
+**Auto-Changelog Step 4 — done (2026-10-30, not yet committed).** Change History tab now lists real
+`content_changelog` rows. While building it, found that thumbnail detection had never worked: YouTube serves a
+replaced thumbnail at the same `i.ytimg.com/vi/<id>/...` URL, so the Step 2 URL comparison can't see changes
+(the 99 thumbnail rows already in local D1 were all `old_value = NULL` noise from the first `thumbnail_url`
+backfill; the API now filters those out). Fixed by hashing the mqdefault image bytes each sync, stored with a
+snapshot in a new `video_thumbnails` table — see Step 4 below. Thumbnail edits made before this fix weren't
+captured (there was no "before" snapshot); baselines exist for every video as of 2026-10-30.
 **Local-first (Dalton, 2026-09-30):** the project is being built and verified locally only (local D1,
 `npm run dev`, `npm test`) until Dalton decides to go live. Prod is out of scope — the remote D1 migration is
 no longer a blocker. For the record: an old deploy of the `ariadne` Worker exists, and remote D1 is still on
 the original scaffold schema (`content`/`links`/`messages` only, 38 synced rows, links/messages empty), so a
 fresh reprovision from `schema.sql` will be needed at go-live, not an incremental migration.
 Blocked on: nothing.
-Next: Dalton to confirm the Commercialization phase order (C1–C5 below). Then either C1 (multi-tenancy
-foundation) or Auto-Changelog Step 4, depending on that order. The "no internet" warning in "Nice to Haves"
-could ride along with whichever frontend work comes first — options to be proposed to Dalton before building.
-A visual browser pass on the UI Revamp is still outstanding.
+Next (Dalton, 2026-12-15): settle the uncommitted working tree and fix the test-schema drift (Phase P
+"Prerequisites"), then **C1 multi-tenancy**, then **Phase P — Vlog Planner** (new, see below), then C2 OAuth and
+C3 CTR Health. Nothing in that chain has started. Auto-Changelog Step 4 is already done, so it is no longer a
+candidate for "next". The "no internet" warning in "Nice to Haves" could ride along with whichever frontend work
+comes first — options to be proposed to Dalton before building. A visual browser pass on the UI Revamp is still
+outstanding.
 
 **Direction change (2026-09-29):** Ariadne is shifting from a single-channel tool to a paid product for other
 creators. The initial build stays $0. The OAuth restriction was removed from `CLAUDE.md`. Competitive research and
-a phased commercialization plan are in the new "Commercialization" section below (nothing built yet). Next
-decision for Dalton: confirm the phase order there.
+a phased commercialization plan are in the new "Commercialization" section below (nothing built yet). Phase
+order confirmed 2026-12-15 (tenancy first, then the Vlog Planner, then OAuth/CTR); see the updated table there.
 
 _This file is the shared plan between Claude Code (this repo) and the Cowork planning agent. See "Sync
 convention" below for who owns which section. "What changed since the original plan" is the decision log._
@@ -116,6 +122,11 @@ rather than the original assumptions.
 - **Gemini DM-generation is on the wishlist, not scheduled.** `POST /api/generate-message` (3 DM message
   variations) is still planned but was bumped behind the Auto-Changelog feature — see "Immediate priorities."
   No `GEMINI_API_KEY` secret is in use yet.
+- **Vlog Planner added to the roadmap (2026-12-15).** Phase P, built after C1 multi-tenancy. Plans are stored as a
+  hybrid (one JSON document per video plus a few relational tables), live in a new `videos` table linked to
+  `youtube_videos` rather than altering it, and keep thumbnail concept images in D1 (R2 deferred; it appears to
+  need a card on file and has no hard spending cap). Field workflow v1 is export/fill/re-import plus online mobile
+  editing; offline editing waits on a native-app decision.
 
 ---
 
@@ -382,7 +393,17 @@ every sync, not just the last 10. 2 more tests added for this (title/thumbnail c
 mocked recent-uploads response, and confirming "no snippet data returned" isn't treated as "changed to
 nothing") — 12 tests in `youtube.test.ts`, 40 total.
 
-### Step 4 — Change History UI (DEFERRED — pending UI revamp)
+### Step 4 — Change History UI (DONE, 2026-10-30)
+
+Built per the reference list below, with one deviation: thumbnails are shown from stored snapshots (base64
+data URLs in `video_thumbnails` / changelog `old_value`/`new_value`), not YouTube CDN URLs. The CDN URL never
+changes and always serves the current image, so it can't show the "before" side. Detection moved from
+URL comparison to SHA-256 of the mqdefault image bytes (fetched in `reclassifyExisting`, one extra subrequest
+per video per sync; first sighting stores a baseline without logging; a failed image fetch skips that video).
+Note for go-live: `resolveVideoUrl` already makes one subrequest per stored video, so a sync over ~50+ videos
+was already past the free Workers 50-subrequest limit before this change — this doubles it. Not a local issue.
+
+_Original deferral note, kept for history:_
 
 Do not build Step 4 yet. The detail page and dashboard are getting cluttered as features accumulate, and
 adding a changelog section on top of the current layout will make it worse. A UI revamp is planned before
@@ -722,18 +743,20 @@ clicks, and a per-video knowledge base that also holds results from native and t
 7. DM message library only — do not compete with ManyChat on automation
 8. Multi-channel support (competitors gate this behind their top tier — natural upsell)
 
-### Suggested phase order (Dalton to confirm)
+### Phase order (confirmed by Dalton, 2026-12-15)
 
 | Phase | Scope | Cost |
 |---|---|---|
-| C1 | Multi-tenancy foundation: `user_id` on all tables, `WHERE user_id = ?` in every query, no hardcoded channel IDs | $0 |
+| Prereq | Settle the uncommitted working tree; make `index.test.ts` load `schema.sql` instead of its inline copy (see Phase P) | $0 |
+| C1 | Multi-tenancy foundation: `user_id` on all tables, a single tenant-resolution seam, `user_id` filter in every query, no hardcoded channel IDs, isolation tests | $0 |
+| **P** | **Vlog Planner** (pre-publish half of the lifecycle) — full spec in "Phase P" below. Built tenant-aware from day one, so it comes after C1. | $0 |
 | C2 | Sign-in (Google OAuth) plus YouTube Analytics OAuth (read-only), first-login backfill. Submit Google OAuth verification early. | $0 |
-| C3 | CTR Health, Change History UI (Step 4), test history import | $0 |
+| C3 | CTR Health, test history import. (The Change History UI, formerly listed here as Step 4, is already done.) | $0 |
 | C4 | Billing (Stripe), plans and free tier, usage limits | Stripe fees only when customers pay |
 | C5 | Team seats, digest email, multi-channel | Email provider free tier to start |
 
 C2 supersedes the "Phase 3" OAuth items in the Roadmap below; the existing Phase 3 content is still the spec for
-what to build there.
+what to build there. Until C2 lands, tenant resolution returns the single default tenant (`'dalton'`).
 
 ### Risks and open questions
 
@@ -749,6 +772,214 @@ what to build there.
   ~$15–$29/mo paid tier and ~$49–$79/mo multi-channel/team tier is a starting hypothesis, not a decision.
 - **Hosting limits:** check Workers and D1 free-tier limits against expected per-customer usage before launch,
   since the $0 build will not stay $0 at scale.
+
+---
+
+## Phase P — Vlog Planner (added 2026-12-15 — planning only, nothing built)
+
+**Upstream inputs:** `~/Claude/Projects/YouTube/Ariadne_Vlog_Planner_Handoff.md` (the product spec from Cowork,
+including the scoping interview and the original ~10-table sketch) and `Ariadne_Analytics_Vision.md`. Both are
+wishlists/specs; **this section is the build plan** and overrides them where they differ. Feasibility was checked
+against the repo and Cloudflare's docs on 2026-12-10/15.
+
+**Goal:** bring the pre-publish half of the creator lifecycle into Ariadne (idea → plan → filming → edit → upload)
+so one record carries a video all the way to analytics and the changelog. Planned titles and thumbnail concepts
+become the things the changelog and tests later track. **Stays $0.**
+
+### Locked decisions
+
+1. **Sequencing:** C1 (tenancy) first, then Phase P, then C2/C3. Phase P is built tenant-aware from day one:
+   every new table has `user_id`, every query filters it.
+2. **Hybrid data shape:** the plan body (hook beats, sections, talking points, shots, pre-publish checklist) is
+   one JSON document per video. Things that analytics or search join to are real tables. About 5 new tables,
+   not the spec's ~10. Reasons: one write per checkbox batch (D1 free tier is 100k writes/day account-wide),
+   the field-sheet export/import is a plain JSON round-trip, and nothing in the spec queries across plans by shot.
+3. **New table, not `youtube_videos`:** a plan can exist before any YouTube ID. `youtube_videos` has the YouTube
+   ID as its primary key and six tables cascade from it, so it stays untouched (additive-changes rule). The new
+   `videos` table links to it through a nullable `youtube_video_id`.
+4. **Images in D1 for v1:** thumbnail concept images are compressed client-side to roughly 50 KB and stored in
+   their own table. **R2 is deferred to commercialization:** Cloudflare's docs describe R2 as a subscription with
+   pay-as-you-go overage and no hard cap I could find, and several sources say a card is required to enable it
+   (the official pages don't say either way). That conflicts with "$0 initial build". D1 caps a value at about
+   2 MB and 500 MB per database, so the ~50 KB limit keeps ~50 creators well inside the free tier.
+5. **Field workflow v1:** (a) export a field sheet, fill it offline, re-import it, and (b) a mobile-friendly
+   **online** editing view. Both iPhone and Android. **Offline editing is deferred** until Dalton decides whether
+   a dedicated mobile app is needed. (iOS has no true background sync, so offline "sync later" would mean "sync
+   on next open" anyway.)
+6. **Status model** lives on `videos` only (7 stages, below). It does **not** reuse `youtube_videos.status`,
+   whose `'draft'` means "not public on YouTube", not "being planned".
+
+### Prerequisites (before C1 and Phase P)
+
+- Commit or settle the uncommitted working tree (about 12 files incl. the thumbnail-hash sync in `youtube.ts` and
+  `schema.sql`). Phase P hooks into the same places.
+- `src/index.test.ts` duplicates the schema as an inline string instead of reading `schema.sql`. Every new table
+  would have to be added in both places or tests silently diverge. Make the tests load `schema.sql`.
+- New tables use `CREATE TABLE IF NOT EXISTS`; `schema.sql` is also the go-live reprovision source (see
+  "Local-first" in Current Status).
+
+### Data model (illustrative — finalize in the build)
+
+All tables: `user_id TEXT NOT NULL DEFAULT 'dalton'`, indexed with the lookup column.
+
+```sql
+-- The lifecycle record. Searchable/sortable fields are columns; the plan body is the JSON document.
+CREATE TABLE videos (
+  id                 TEXT PRIMARY KEY,            -- generated id, not a YouTube id
+  user_id            TEXT NOT NULL DEFAULT 'dalton',
+  working_title      TEXT NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'idea' CHECK (status IN
+                       ('idea','planning','filming','editing','scheduled','live','archived')),
+  sequence_pos       REAL NOT NULL,               -- fractional ordering: a move is a one-row write
+  location           TEXT,
+  region             TEXT,
+  one_line_idea      TEXT,
+  storyline_1        TEXT,
+  storyline_2        TEXT,
+  audience_note      TEXT,
+  target_length_sec  INTEGER,
+  target_post_date   TEXT,                        -- kept separate from actual_live_date, never overwritten
+  actual_live_date   TEXT,
+  disclosure_flag    INTEGER NOT NULL DEFAULT 0,  -- comped/sponsored stops
+  youtube_video_id   TEXT UNIQUE REFERENCES youtube_videos(video_id) ON DELETE SET NULL,
+  plan_json          TEXT NOT NULL DEFAULT '{}',  -- the document (below)
+  plan_version       INTEGER NOT NULL DEFAULT 1,  -- optimistic concurrency for the document
+  created_at         TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at         TEXT DEFAULT CURRENT_TIMESTAMP
+);
+-- indexes: (user_id, status), (user_id, sequence_pos)
+
+CREATE TABLE plan_title_variants (id, video_id, user_id, text, position, is_test_candidate, is_winner);
+CREATE TABLE plan_keywords       (id, video_id, user_id, keyword, score, volume, competition, notes, is_anchor);
+CREATE TABLE plan_thumbnail_concepts (id, video_id, user_id, image_data /* <= ~50 KB base64 */,
+                                      overlay_text, has_faces, has_text_or_arrow, has_clear_subject,
+                                      is_test_candidate);
+CREATE TABLE plan_templates      (id, user_id /* NULL = global default */, name, structure_json);
+```
+
+`video_id` columns reference `videos(id)` with `ON DELETE CASCADE`. `plan_keywords` is deliberately separate from
+the existing `keywords` table (whose `content_id` is a YouTube FK and whose `search_volume` is a CHECK enum).
+Thumbnail concept images live in their own table so list queries never load them (same reason `video_thumbnails`
+was split out).
+
+**`plan_json` document** — every addressable item has a **stable id** (generated once, never reused). Stable ids
+are what make the field-sheet round-trip and any later offline/app sync possible, so they are a hard requirement:
+
+```json
+{
+  "schema": 1,
+  "hook_beats":   [{ "id": "hb_x1", "label": "0-7s confirm the click", "script": "", "shot_note": "" }],
+  "sections": [{
+    "id": "s_x1", "name": "", "target_sec": 0, "transition_note": "",
+    "talking_points": [{ "id": "tp_x1", "text": "", "checked": false, "checked_at": null }],
+    "shots":          [{ "id": "sh_x1", "kind": "vlog|broll", "text": "", "must_get": false,
+                         "role": null, "checked": false, "checked_at": null }]
+  }],
+  "prepublish": [{ "id": "pp_x1", "text": "", "checked": false }],
+  "description_draft": "", "tags": []
+}
+```
+
+`role` is `null | "thumbnail_frame" | "payoff_reaction"`. Chapters and the pace budget (sum of `target_sec` vs
+`target_length_sec`, with an over-budget warning) are **derived** from the document, not stored.
+
+### Status model
+
+`idea` → `planning` → `filming` → `editing` → `scheduled` → `live`, plus `archived` (excluded from the active list
+by default). A plan reaches `live` when it links to a YouTube video; analytics then attach through
+`youtube_video_id`. The planner does not duplicate analytics, it hands off. Note `scheduled` can only be set
+manually or from a manual link until C2: the API key never sees scheduled videos (see Phase 3 notes).
+
+### API (new Hono sub-app, `src/planner.ts`, mounted with `app.route` — do not grow `index.ts`)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `GET` | `/api/plans` | List the user's plans (columns only, no `plan_json`), search + status filter, ordered by `sequence_pos` |
+| `POST` | `/api/plans` | Create a plan or a near-empty idea (clones the default or a chosen template) |
+| `GET` / `PUT` / `DELETE` | `/api/plans/:id` | Read (with document + variants + keywords + concept metadata) / update columns / delete |
+| `PUT` | `/api/plans/:id/doc` | Replace the document; requires `base_version`, returns 409 on conflict |
+| `PATCH` | `/api/plans/:id/checks` | Batch checkbox updates by item id (`[{id, checked, checked_at}]`), merged server-side, never deletes items |
+| `POST` | `/api/plans/:id/move` | Reorder: sets `sequence_pos` (midpoint of neighbours; rebalance occasionally) |
+| `POST` | `/api/plans/:id/duplicate` | Duplicate a plan with fresh ids |
+| `GET` | `/api/plans/:id/field-sheet` | Export (below) |
+| `POST` | `/api/plans/:id/field-sheet/import` | Re-import filled progress (below) |
+| `POST` | `/api/plans/:id/link` | Link to a `youtube_videos` row; sets `live` + `actual_live_date` |
+| `POST` | `/api/plans/:id/promote-test` | Turn flagged title/thumbnail candidates into a `tests` row (needs a linked video) |
+| CRUD | `/api/plans/:id/titles`, `/keywords`, `/thumbnails` | The relational parts |
+
+External-API failure and mocking rules are unchanged; the planner itself makes no outbound calls.
+
+### Sync hook (the one new behaviour in `youtube.ts`)
+
+When the sync **inserts** a new `youtube_videos` row, look for an unlinked plan for the same user in
+`scheduled`/`editing` with a case-insensitive exact title match (or the user's manual link) and, if found, link it:
+set `youtube_video_id`, `status = 'live'`, `actual_live_date`. No match = no change; never create an orphan plan
+and never fail the sync over this. The sync loop already runs `reclassifyExisting` over every stored video, so the
+hook must not add subrequests (D1 queries only).
+
+### Frontend (vanilla, no build; separate files, own prefix — do not extend `utils.js` or `content.js`)
+
+New files: `plans.html` + `plans.js` (list), `plan.html` + `plan.js` (detail editor), `field.js` (mobile field
+view and export/import). Reuse `api()`, `qs`, `confirmModal`, `statusBadge`, `formatDate`, `infoTip`,
+`compressImageToDataUrl`, `addVariantRow` pattern, and the chip-tab pattern.
+
+- **List:** search (title, location, keywords, status), status filter, a "now" strip (filming/editing/scheduled),
+  clear split between the active pipeline and the published back-catalogue, New plan / New idea. Reorder by drag
+  with **SortableJS vendored under `public/vendor/`** (MIT, ~40 KB, local file, **not** a CDN — consistent with
+  the no-CDN rule), with a drag handle and a touch delay, plus up/down buttons as the always-available fallback.
+- **Detail tabs:** Overview (two storylines, one-line idea, audience), Packaging (keyword rows, A/B title
+  variants, thumbnail concepts with the 3-element check, description, tags, derived chapters), Hook, Walkthrough
+  (sections with pace budget, talking points, vlog/B-roll shots, must-get flag, thumbnail-frame/payoff tags,
+  transition notes), Pre-publish checklist + disclosure flag.
+- **Mobile:** the detail page is responsive; a **Field view** (`plan.html?id=…&view=field`) is checklist-first with
+  large tap targets. Checkbox saves are debounced and batched through `PATCH …/checks`; a visible "unsaved /
+  saved" indicator and in-memory retry. No offline guarantee in v1.
+
+### Field sheet export / import (v1)
+
+- **Export:** a single self-contained file the creator can open on iPhone or Android with no signal: the hook beats
+  and, per section, talking points, vlog shots, B-roll shots and the transition note, each as a checkbox, every
+  item carrying its stable id. Desk-only content (packaging, keyword research, pre-publish) is excluded.
+- **Fill:** the creator ticks items in the field. How progress is captured on the phone (a "Download my progress"
+  button that writes a small JSON file, versus a printable sheet, versus both) **must be spiked on a real iPhone
+  and a real Android phone before building** — saving state from a local file is the fragile part, and the
+  research could not confirm it from docs.
+- **Import:** progress file shape `{ plan_id, export_version, exported_at, checked: [item ids] }`. Import merges by
+  item id, **only sets** `checked`/`checked_at` (never deletes or edits items), and ignores unknown ids with a
+  count in the response. Items edited since export still match by id.
+
+### Sub-phases
+
+| Step | Scope |
+|---|---|
+| **P1** | `videos` + variant/keyword/concept/template tables, plan CRUD + move + duplicate, list view (search, filter, ordering, status model, now strip), default template seeded as a global `plan_templates` row, tests incl. tenant-isolation |
+| **P2** | Detail editor: overview, packaging, hook builder, walkthrough, pace budget, derived chapters, pre-publish checklist, disclosure flag, thumbnail concept images (≤ ~50 KB each) |
+| **P3** | Mobile-friendly Field view (online) + field-sheet export/import, after the real-device spike |
+| **P4** | Lifecycle link: sync hook, manual link, promote-to-test, target vs actual dates ("plan vs actual" view), one-time importer for the existing markdown plans and `Video_Review_Tracker.md` (throwaway; the existing files are the fixtures; location to be confirmed with Dalton) |
+
+Work them one at a time and stop after each, per `CLAUDE.md`.
+
+### Free-tier guardrails (D1 100k writes/day and Workers 100k requests/day are account-wide)
+
+Debounce autosave; batch checkbox writes; fractional `sequence_pos` so reordering is one row; index
+`(user_id, status)` and `(user_id, sequence_pos)` so reads don't scan; keep images ≤ ~50 KB; never load
+`plan_json` or `image_data` in list queries. Verify the 2026 D1 limits page again before go-live (one source claimed
+a 2026-09-01 enforcement change; the official pricing page, last modified 2026-10-30, lists 5M reads / 100k writes
+per day and 5 GB total).
+
+### Later (explicitly out of Phase P)
+
+Offline editing and a possible native mobile app (decide after P3 has been used in the field); R2 for images
+(at commercialization); save-as-template UI beyond duplicate; AI assist (suggest a hook, flag over-budget pace);
+the full planned-title → tested-title → winner → CTR loop (needs C2/C3); TubeBuddy keyword import.
+
+### Open questions for Dalton
+
+- Where do the ~12 existing markdown plans and `Video_Review_Tracker.md` live, and what is their current template?
+- Retire Trello once the planner ships, or keep it in sync during the transition?
+- Default template: ship one global row that creators fork, or also let creators edit the global default? (Leaning:
+  global default is read-only; creators save their own.)
+- How much keyword research is manual entry in v1? (Assumed: fully manual.)
 
 ---
 

@@ -47,14 +47,16 @@ youtube_videos           links                     messages
 
 `video_id` is YouTube's own video ID (e.g. `Xnk2Budn0zA`) and is the table's primary key — there's no separate auto-incrementing surrogate ID. It's what the frontend uses directly in URLs (`/content?id=Xnk2Budn0zA`) and what `links.content_id`/`messages.content_id`/`keywords.content_id`/`tests.content_id` reference.
 
+`content_changelog` (not drawn above) holds auto-detected live title/thumbnail changes, written by the YouTube sync. Thumbnail changes are detected by hashing the image bytes, not by comparing `thumbnail_url` — YouTube keeps the same URL when a thumbnail is replaced. `video_thumbnails` stores each video's latest image hash plus a small snapshot (data URL), since the old image vanishes from YouTube's CDN once it's replaced; a thumbnail changelog row's `old_value`/`new_value` are those snapshots.
+
 `tests.test_type` is `'title'` or `'thumbnail'` — both currently share the `tests`/`test_variants` tables, with `test_variants.value` holding either the title text or a base64 thumbnail image depending on type. `tests.status` is `'conclusive'` or `'inconclusive'`; a test with no `end_date` yet is treated as still running by the UI.
 
 ## API endpoints
 
 | Method | Path | What it's for |
 |---|---|---|
-| `GET` | `/api/content` | List every video, newest-to-oldest by publish date — powers the dashboard view |
-| `GET` | `/api/content/:id` | Fetch one video (looked up by `video_id`) along with its links, messages, keywords, and title/thumbnail tests (with variants) — powers the detail view |
+| `GET` | `/api/content` | List every video, newest-to-oldest by publish date, with latest test status per type and `test_titles` (all title-test variants, for search) — powers the dashboard view |
+| `GET` | `/api/content/:id` | Fetch one video (looked up by `video_id`) along with its links, messages, keywords, title/thumbnail tests (with variants), and `changelog` (detected changes, newest first) — powers the detail view |
 | `PUT` | `/api/content/:id` | Update a video's fields (e.g. mark it `live` once published) |
 | `DELETE` | `/api/content/:id` | Delete a video — cascades to delete its links, messages, keywords, and tests |
 | `POST` | `/api/content/:id/links` | Attach a link to a content piece (CreatorURLs tracking link, affiliate link, etc.) |
