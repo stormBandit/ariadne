@@ -16,18 +16,9 @@
   </nav>
 
   <div class="page page-wide">
-    <form id="plan-form" class="plan-form">
-      <input type="text" id="plan-title" placeholder="Working title" aria-label="Working title" required />
-      <input type="text" id="plan-location" placeholder="Location" aria-label="Location" />
-      <input type="text" id="plan-idea" placeholder="One-line idea" aria-label="One-line idea" />
-      <label class="plan-date">Target post date <input type="date" id="plan-date" /></label>
-      <div class="plan-form-actions">
-        <button type="submit" id="new-plan" data-status="planning">New plan</button>
-        <button type="submit" id="new-idea" class="secondary" data-status="idea">New idea</button>
-        <button type="submit" id="save-plan" style="display: none;">Save changes</button>
-        <button type="button" id="cancel-edit" class="secondary" style="display: none;">Cancel</button>
-      </div>
-    </form>
+    <div class="plan-toolbar">
+      <button type="button" id="create-plan">Create Plan</button>
+    </div>
     <div id="plan-error" class="error-text" role="alert"></div>
 
     <div id="now-strip" class="now-strip"></div>
@@ -47,6 +38,24 @@
     </section>
     <div id="plans-empty" class="empty-state" style="display: none;"></div>
   </div>
+
+  <dialog id="plan-dialog" class="modal plan-dialog" aria-labelledby="plan-dialog-title">
+    <form id="plan-form" class="plan-form">
+      <h2 id="plan-dialog-title">Create plan</h2>
+      <label>Working title <input type="text" id="plan-title" required /></label>
+      <label>Location <input type="text" id="plan-location" /></label>
+      <label>One-line idea <input type="text" id="plan-idea" /></label>
+      <label>Target post date <input type="date" id="plan-date" /></label>
+      <div id="plan-form-error" class="error-text" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancel-plan" class="secondary">Cancel</button>
+        <!-- Enter submits with the first submit button, so "Create plan" comes first. -->
+        <button type="submit" id="new-plan" data-status="planning">Create plan</button>
+        <button type="submit" id="new-idea" class="secondary" data-status="idea">Save as idea</button>
+        <button type="submit" id="save-plan">Save changes</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="confirm-modal" class="modal-overlay" style="display: none;">
     <div class="modal">

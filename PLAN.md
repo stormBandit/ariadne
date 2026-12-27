@@ -118,7 +118,8 @@ rather than the original assumptions.
     built. `youtube_video_id` cannot be set yet (P4). A status of `live` can be set by hand.
   - A duplicate is unpublished (`planning`, or `idea` if the source was one), with no dates or test winners, fresh
     item ids and cleared checkboxes.
-  - Until the P2 detail page exists, the list page's form edits title, location, one-line idea and target date.
+  - A "Create Plan" button on the list page opens a popup to create a plan or save an idea (Dalton, 2026-12-27).
+    Until the P2 detail page exists, Edit uses the same popup for title, location, one-line idea and target date.
   - **Default template (needs Dalton's check).** From the handoff: the three hook beats, the eight pre-publish
     items, the thumbnail-frame and payoff-reaction shots. **Not from the handoff** (it names no walkthrough
     sections): Setup, First stop, Second stop, Payoff, Outro, the two storyline talking points, the establishing

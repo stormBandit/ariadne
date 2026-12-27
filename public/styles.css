@@ -727,11 +727,17 @@ button.chip.active { background: var(--accent); color: white; border-color: var(
 
 button:disabled { opacity: 0.35; cursor: default; }
 
-.plan-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 16px; }
-.plan-form input[type="text"] { flex: 1; min-width: 160px; }
-.plan-date { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-dim); }
-.plan-date input { color-scheme: dark; }
-.plan-form-actions { display: flex; gap: 8px; }
+.plan-toolbar { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+/* The create/edit popup. `margin: auto` centres it, since `*` rules don't. */
+.plan-dialog { max-width: 420px; max-height: 90vh; margin: auto; color: var(--text); }
+.plan-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.plan-dialog h2 { margin: 0; font-size: 18px; }
+.plan-form { display: flex; flex-direction: column; gap: 12px; }
+.plan-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.plan-form input { width: 100%; color-scheme: dark; }
+.plan-form .modal-actions { flex-wrap: wrap; }
+/* The `button` rule's display would otherwise override the hidden attribute. */
+.plan-form button[hidden] { display: none; }
 
 .now-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .now-strip:empty { display: none; }
@@ -768,7 +774,6 @@ button:disabled { opacity: 0.35; cursor: default; }
 .plan-actions select { padding: 4px 8px; font-size: 12px; }
 
 @media (max-width: 768px) {
-  .plan-form input[type="text"] { flex-basis: 100%; }
   .plan-row { flex-wrap: wrap; }
   .plan-actions { flex-basis: 100%; justify-content: flex-start; }
 }

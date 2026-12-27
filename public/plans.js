@@ -9,6 +9,8 @@ async function initPlans() {
   const locationInput = qs('plan-location');
   const ideaInput = qs('plan-idea');
   const dateInput = qs('plan-date');
+  const dialog = qs('plan-dialog');
+  const formError = qs('plan-form-error');
   const search = qs('search');
   const errorBox = qs('plan-error');
 
@@ -26,17 +28,18 @@ async function initPlans() {
 
   // Runs one write, then re-reads the list so the page always shows what was
   // actually saved. Ignores clicks while a write is in flight. Resolves true
-  // if the write succeeded.
-  async function run(action) {
+  // if the write succeeded. A failure is reported in `errorTarget`.
+  async function run(action, errorTarget = errorBox) {
     if (busy) return false;
     busy = true;
     errorBox.textContent = '';
+    errorTarget.textContent = '';
     try {
       await action();
       await reload();
       return true;
     } catch (err) {
-      errorBox.textContent = err.message;
+      errorTarget.textContent = err.message;
       render();
       return false;
     } finally {
@@ -46,20 +49,19 @@ async function initPlans() {
 
   const send = (path, method, body) => api(path, { method, body: body ? JSON.stringify(body) : undefined });
 
-  function setEditing(plan) {
+  // Opens the dialog empty to create a plan, or filled in to edit one.
+  function openPlanDialog(plan) {
     editingId = plan ? plan.id : null;
+    qs('plan-dialog-title').textContent = plan ? 'Edit plan' : 'Create plan';
     titleInput.value = plan?.working_title || '';
     locationInput.value = plan?.location || '';
     ideaInput.value = plan?.one_line_idea || '';
     dateInput.value = plan?.target_post_date || '';
-    qs('new-plan').style.display = plan ? 'none' : '';
-    qs('new-idea').style.display = plan ? 'none' : '';
-    qs('save-plan').style.display = plan ? '' : 'none';
-    qs('cancel-edit').style.display = plan ? '' : 'none';
-    if (plan) {
-      titleInput.focus();
-      form.scrollIntoView({ block: 'nearest' });
-    }
+    formError.textContent = '';
+    qs('new-plan').hidden = !!plan;
+    qs('new-idea').hidden = !!plan;
+    qs('save-plan').hidden = !plan;
+    dialog.showModal();
   }
 
   form.addEventListener('submit', async (e) => {
@@ -73,12 +75,14 @@ async function initPlans() {
       target_post_date: dateInput.value,
     };
     const id = editingId;
-    const saved = await run(() =>
-      id ? send(`/api/plans/${id}`, 'PUT', fields) : send('/api/plans', 'POST', { ...fields, status })
+    const saved = await run(
+      () => (id ? send(`/api/plans/${id}`, 'PUT', fields) : send('/api/plans', 'POST', { ...fields, status })),
+      formError
     );
-    if (saved) setEditing(null);
+    if (saved) dialog.close();
   });
-  qs('cancel-edit').addEventListener('click', () => setEditing(null));
+  qs('create-plan').addEventListener('click', () => openPlanDialog(null));
+  qs('cancel-plan').addEventListener('click', () => dialog.close());
 
   function button(label, className, onClick, ariaLabel) {
     const el = document.createElement('button');
@@ -158,12 +162,11 @@ async function initPlans() {
     );
     actions.append(
       select,
-      button('Edit', 'secondary', () => setEditing(plan)),
+      button('Edit', 'secondary', () => openPlanDialog(plan)),
       button('Duplicate', 'secondary', () => run(() => send(`/api/plans/${plan.id}/duplicate`, 'POST'))),
       button('Delete', 'secondary', async () => {
         if (!(await confirmModal(`Delete "${plan.working_title}"? This can't be undone.`))) return;
-        const deleted = await run(() => send(`/api/plans/${plan.id}`, 'DELETE'));
-        if (deleted && editingId === plan.id) setEditing(null);
+        await run(() => send(`/api/plans/${plan.id}`, 'DELETE'));
       })
     );
     row.appendChild(actions);
@@ -219,7 +222,7 @@ async function initPlans() {
 
     const empty = qs('plans-empty');
     empty.style.display = shown.length ? 'none' : '';
-    empty.textContent = plans.length ? 'No plans match your filters.' : 'No plans yet. Start with an idea above.';
+    empty.textContent = plans.length ? 'No plans match your filters.' : 'No plans yet. Use Create Plan to start one.';
   }
 
   const filters = qs('status-filters');
