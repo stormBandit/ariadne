@@ -72,7 +72,8 @@ keywords and their search volume, tracking/deep links, and saved DM automation m
 
 Built on Cloudflare Workers + D1, served as Worker-hosted static assets. Cost: $0 on the free tier.
 
-Scope: YouTube only. Other platforms may be added later but are out of scope now.
+Scope: YouTube first. Instagram analytics is planned as a later, optional module (see "Phase IG"). Other platforms
+are out of scope.
 
 ---
 
@@ -127,6 +128,8 @@ rather than the original assumptions.
   `youtube_videos` rather than altering it, and keep thumbnail concept images in D1 (R2 deferred; it appears to
   need a card on file and has no hard spending cap). Field workflow v1 is export/fill/re-import plus online mobile
   editing; offline editing waits on a native-app decision.
+- **Instagram analytics added as an optional later module (2026-12-27).** Phase IG, after C3. This changes the
+  earlier "YouTube only" scope. Story numbers only; login route is decided by a spike (IG0).
 
 ---
 
@@ -752,6 +755,7 @@ clicks, and a per-video knowledge base that also holds results from native and t
 | **P** | **Vlog Planner** (pre-publish half of the lifecycle) — full spec in "Phase P" below. Built tenant-aware from day one, so it comes after C1. | $0 |
 | C2 | Sign-in (Google OAuth) plus YouTube Analytics OAuth (read-only), first-login backfill. Submit Google OAuth verification early. | $0 |
 | C3 | CTR Health, test history import. (The Change History UI, formerly listed here as Step 4, is already done.) | $0 |
+| IG | Instagram Analytics, optional module — see "Phase IG". Spike (IG0) can run any time. | $0 to build; verification may cost |
 | C4 | Billing (Stripe), plans and free tier, usage limits | Stripe fees only when customers pay |
 | C5 | Team seats, digest email, multi-channel | Email provider free tier to start |
 
@@ -980,6 +984,146 @@ the full planned-title → tested-title → winner → CTR loop (needs C2/C3); T
 - Default template: ship one global row that creators fork, or also let creators edit the global default? (Leaning:
   global default is read-only; creators save their own.)
 - How much keyword research is manual entry in v1? (Assumed: fully manual.)
+
+---
+
+## Phase IG — Instagram Analytics (optional module, added 2026-12-27 — planning only, nothing built)
+
+**Goal:** show a connected creator their Instagram numbers in Ariadne, and keep story numbers after Meta's 24h
+window closes. **Optional:** nothing changes for a user who never connects Instagram. Stays $0, local-first.
+A later improvement, not part of the near-term chain.
+
+**Evidence:** Meta docs read by research agents on 2026-12-27 through a summarising fetch tool (Graph API v27.0).
+Nothing has been tested against the real API. Re-verify names before hardcoding.
+
+### Locked decisions (Dalton, 2026-12-27)
+
+- Optional tool, built later.
+- Stories: **numbers only**, no media files stored.
+- Accounts available for the spike: an Instagram **Business** account and a Facebook **Page**.
+- Requires C1. Additive tables only. Facebook Page analytics are out of scope for this phase.
+
+### Login route — NOT decided; IG0 decides
+
+| Route | For | Against |
+|---|---|---|
+| Instagram Login (`graph.instagram.com`, `instagram_business_basic` + `instagram_business_manage_insights`) | No Page or business portfolio needed; simplest for creators | Meta's overview describes it as being for existing integrations; no `story_insights` webhook; no story link clicks, reposts or `viewers`; listing stories is probably supported but unconfirmed |
+| Unified Login (`graph.facebook.com`, `instagram_*` permissions) | Recommended by Meta for new integrations, new features ship there; has the story webhook | Requires a business portfolio, which may put off small creators; eligibility and metric set not checked |
+| Facebook Login | Full metric set, webhook, stories listing documented | Needs a linked Facebook Page |
+
+One Meta app can hold only one Instagram setup; a second setup means a second app.
+
+### What is available (Instagram Login set)
+
+| Surface | Metrics |
+|---|---|
+| Reels | `views`, `reach`, `likes`, `comments`, `shares`, `saved`, `total_interactions`, `ig_reels_avg_watch_time`, `ig_reels_video_view_total_time`, `reels_skip_rate` (first 3s), `facebook_views`, `crossposted_views` |
+| Stories | `views`, `reach`, `shares`, `replies`, `navigation` (breakdown `story_navigation_action_type`), `follows`, `profile_visits`, `profile_activity` |
+| Feed | `views`, `reach`, `likes`, `comments`, `shares`, `saved`, `follows`, `profile_visits`, `profile_activity` |
+| Account | views, reach, engagement, follows/unfollows, follower_count (30 days), profile/link taps, online_followers, demographics (mostly 100+ followers) |
+
+**Parity with the Edits app is partial:** no retention curve, no follows from a Reel, no traffic sources, no
+follower/non-follower split per Reel. Media metrics are cumulative lifetime values, lag up to 48h and are kept up
+to 2 years (stories: 24h; under 5 viewers returns error #10). Most account metrics are kept up to 90 days. Some
+metrics are marked "in development". Breakdown metrics must be requested separately.
+
+### IG0 — Spike (no product code; can run any time, worth running early)
+
+Needs: Dalton creates the Meta developer app and accepts its terms (Standard Access covers own accounts, no App
+Review), a live story and a recent reel.
+
+| Check | Pass | If it fails |
+|---|---|---|
+| Get a token and read the account | Account id returned | Fix app/role setup |
+| List live stories (`GET /<IG_ID>/stories`) with Instagram Login | Live story returned | Try Unified or Facebook Login |
+| Story insights incl. navigation | Close to in-app numbers | Record what returns |
+| Reel, feed, account insights; `reels_skip_rate` | Written table of app vs API | Drop unavailable metrics |
+| OAuth redirect to localhost | Round trip works (third-party reports conflict) | HTTPS tunnel or local HTTPS |
+
+Output: a chosen login route, recorded results, go/no-go.
+
+### Data model (illustrative)
+
+All tables carry `user_id`; every query filters it.
+
+| Table | Contents |
+|---|---|
+| `ig_connections` | `ig_user_id`, username, encrypted token + IV + key version, scopes, expiry/refresh times, status (active/reconnect), last-checked times |
+| `ig_media` | `media_id`, product type (feed/reels/story), caption, permalink, posted/expiry times, `video_id` (nullable, references Phase P `videos`, `ON DELETE SET NULL`), `next_poll_at`, last error |
+| `ig_media_snapshots` | `media_id`, `captured_at`, one nullable column per metric, `breakdowns_json` |
+| `ig_account_snapshots` | date, follower count, metrics and demographics JSON |
+| `ig_oauth_states` | short-lived OAuth `state` values |
+
+- One vlog can have many reels and stories; linking is manual and unlinked posts are normal.
+- Missing values are NULL, never 0.
+- Storage estimate: about 12 MB per user per year at 5 stories/day plus 4 posts/week; a few MB if story snapshots
+  older than 30 days are thinned to the final one.
+- Tokens: AES-GCM via WebCrypto, random IV, key in `IG_TOKEN_KEY` (with `IG_APP_ID`, `IG_APP_SECRET`) in
+  `.dev.vars`. Never sent to the browser or logged. Long-lived tokens last 60 days; refresh weekly.
+
+### Polling
+
+- New cron every 15 minutes. `scheduled()` must branch on `event.cron`, or the YouTube sync runs every 15 minutes.
+  (Free plan: 5 cron triggers per account, 10 ms CPU, 50 subrequests per invocation.)
+- Each run is a bounded worker over due items, capped at about 40 external calls; leftovers stay due. Priority:
+  stories near expiry, story discovery, other stories, token refresh, media discovery, media, account.
+- Cadence: stories every 3h then every 30 min in the last 2h; posts every 6h (first 48h), daily (7 days), weekly
+  (30 days), monthly after that.
+- Back off on rate limits. One user's error must not stop the run. "Not enough viewers" is not a failure.
+  D1 may also cap queries per invocation on Free — verify and batch writes.
+- **While local-only, stories are lost whenever the dev server is not running.** Local `wrangler dev` does not fire
+  crons on its own (trigger manually, or with a local scheduler). Provide a "Capture now" button. Reliable story
+  history needs a deploy, which needs C2 sign-in first.
+
+### API, files, UI
+
+- New: `src/instagram/{routes,client,crypto,poll}.ts`, `src/instagram.test.ts`, `public/instagram.html`,
+  `public/instagram.js`. Mount the sub-app above the asset catch-all route. External failures return clear JSON.
+- Routes under `/api/instagram`: `status`, `connect`, `callback` (checks `state`), `disconnect` (deletes token and
+  all Instagram data), `sync` (one bounded batch), `media`, `media/:id`, `media/:id/link`, `stories`, `account`,
+  plus Meta's `deauthorize` and `data-deletion` callbacks (verify `signed_request`).
+- UI: a single Connect explanation when not connected; otherwise tabs for Posts & Reels, Stories and Account, with
+  "last captured" times and a reconnect banner. Story history shows numbers as *last captured* (not "final") and
+  how long before expiry they were captured, or "missed". Trends are hand-built inline SVG.
+
+### Sub-phases (one at a time; all external calls mocked)
+
+| Step | Scope | Done when |
+|---|---|---|
+| IG0 | Spike | Every check recorded; login route chosen |
+| IG1 | Tables, token encryption, connect/disconnect | Tests: round trip, bad `state` rejected, no plaintext token, tenant isolation |
+| IG2 | Media discovery, snapshots, manual sync | Own reel's numbers match the app within lag; repeat sync makes no duplicates |
+| IG3 | Cron, stories, token refresh | Tests: cron dispatch, call budget, expiry priority; a real story survives past 24h |
+| IG4 | UI and planner link | Browser check at desktop and mobile width, connected and not |
+| IG5 | Compliance and go-live | Callbacks tested; privacy policy published; App Review submitted |
+
+### Compliance, before any outside user
+
+App Review and Business Verification (may require a registered business — a possible cost), public HTTPS URL,
+privacy policy, data deletion and deauthorize callbacks. **Never send Instagram data to Gemini's free tier** (keep
+it out of the AI features). No cross-creator benchmarks.
+
+### Placement
+
+After C2 and C3, before C4: it needs `videos` (Phase P) and real authentication (C2). For Dalton's own local use it
+could move up to right after Phase P. IG0 can run any time.
+
+### Open questions
+
+- Is partial Edits parity enough to be worth building (decide after IG0)?
+- Is losing stories while the computer is off acceptable until deployment?
+- Should disconnect delete history? (Assumed yes.)
+- Is the Facebook Page linked to the Instagram Business account? (Only matters for the Facebook Login route.)
+
+---
+
+## Go-live risk: YouTube sync exceeds the free subrequest limit (found 2026-12-27)
+
+`reclassifyExisting` in `src/youtube.ts` makes a URL check and a thumbnail fetch for **every stored video** on each
+sync. Local D1 holds roughly 100 videos, so one sync is about 200 subrequests, while Workers Free allows 50 per
+invocation. It works locally (no limit enforced) but would likely fail once deployed. Before go-live, process
+videos in bounded batches (the same due-item pattern as Phase IG polling). Found by reading the code, not by
+running it against the limit.
 
 ---
 
