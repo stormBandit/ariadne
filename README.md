@@ -72,6 +72,14 @@ Every table also has a `user_id` column (not drawn), and every query filters on 
 | `PUT` | `/api/tests/:id` | Update a test's status/dates/notes and replace its variants wholesale |
 | `DELETE` | `/api/tests/:id` | Remove a test — cascades to delete its variants |
 | `POST` | `/api/sync/youtube` | Pulls recent uploads from the channel's uploads playlist into `youtube_videos` (also runs on a weekly cron) |
+| `GET` | `/api/plans` | List video plans in running order; `?q=` searches, `?status=` filters (archived is left out unless asked for, `all` includes it) |
+| `POST` | `/api/plans` | Create a plan or idea from a template |
+| `GET` | `/api/plans/:id` | Fetch one plan with its document, title variants, keywords and thumbnail concept details (no images) |
+| `PUT` / `DELETE` | `/api/plans/:id` | Update a plan's columns / delete it |
+| `POST` | `/api/plans/:id/move` | Reorder: `{before_id}` or `{after_id}` |
+| `POST` | `/api/plans/:id/duplicate` | Copy a plan as a new, unpublished one |
+
+The Vlog Planner page is `/plans`. Its tables (`videos`, `plan_*`) are separate from the ones drawn above; `videos.youtube_video_id` will link a plan to its published video. A database created before the planner needs `npx wrangler d1 execute ariadne --local --file=scripts/p1-planner.sql`.
 
 Planned, not yet implemented:
 

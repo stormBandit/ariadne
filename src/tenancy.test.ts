@@ -3,7 +3,13 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from './index';
 import { applySchema } from './test-schema';
 
+// Children before parents, so clearing them in order satisfies foreign keys.
 const TABLES = [
+  'plan_title_variants',
+  'plan_keywords',
+  'plan_thumbnail_concepts',
+  'plan_templates',
+  'videos',
   'content_changelog',
   'video_thumbnails',
   'test_variants',
@@ -19,7 +25,8 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const table of TABLES) await env.DB.exec(`DELETE FROM ${table}`);
+  // The seeded global template (user_id NULL) stays.
+  for (const table of TABLES) await env.DB.exec(`DELETE FROM ${table} WHERE user_id IS NOT NULL`);
 });
 
 // Makes a request as the default tenant, or as `tenant` when given.
@@ -57,12 +64,35 @@ async function seed(videoId: string, userId: string) {
   )
     .bind(userId, videoId)
     .run();
-  return ids;
+  const planId = await seedPlan(userId);
+  return { ...ids, planId };
+}
+
+// A plan with a row in each of its child tables. Only the plan itself has a
+// write endpoint so far.
+async function seedPlan(userId: string) {
+  const res = await call('POST', '/api/plans', { working_title: `Plan of ${userId}` }, userId);
+  expect(res.status).toBe(201);
+  const { id } = (await res.json()) as { id: string };
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO plan_title_variants (user_id, video_id, text) VALUES (?, ?, 'T')`).bind(userId, id),
+    env.DB.prepare(`INSERT INTO plan_keywords (user_id, video_id, keyword) VALUES (?, ?, 'secret')`).bind(userId, id),
+    env.DB.prepare(`INSERT INTO plan_thumbnail_concepts (user_id, video_id, image_data) VALUES (?, ?, 'img')`).bind(
+      userId,
+      id
+    ),
+    env.DB.prepare(
+      `INSERT INTO plan_templates (id, user_id, name, structure_json) VALUES (?, ?, 'Own', '{"schema":1}')`
+    ).bind(`tpl-${userId}`, userId),
+  ]);
+  return id;
 }
 
 async function dump() {
   const rows: Record<string, unknown[]> = {};
-  for (const table of TABLES) rows[table] = (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results;
+  for (const table of TABLES) {
+    rows[table] = (await env.DB.prepare(`SELECT * FROM ${table} WHERE user_id IS NOT NULL`).all()).results;
+  }
   return rows;
 }
 
@@ -120,6 +150,46 @@ describe('tenant isolation', () => {
       ['DELETE', `/api/keywords/${ids.keyword}`],
       ['PUT', `/api/tests/${ids.test}`, { variants }],
       ['DELETE', `/api/tests/${ids.test}`],
+    ];
+    for (const [method, path, body] of attempts) {
+      const res = await call(method, path, body, 'other');
+      expect(res.status, `${method} ${path}`).toBe(404);
+    }
+
+    expect(await dump()).toEqual(before);
+  });
+
+  it('lists only your own plans, and searches only your own keywords', async () => {
+    const mine = await seedPlan('dalton');
+    const theirs = await seedPlan('other');
+
+    for (const [tenant, own] of [
+      ['dalton', mine],
+      ['other', theirs],
+    ]) {
+      for (const query of ['', '?status=all', '?q=secret']) {
+        const list = (await (await call('GET', `/api/plans${query}`, undefined, tenant)).json()) as Array<{
+          id: string;
+        }>;
+        expect(list.map((p) => p.id), query).toEqual([own]);
+      }
+    }
+  });
+
+  it('404s every plan endpoint against another tenant and leaves their data untouched', async () => {
+    const mine = await seedPlan('dalton');
+    const theirs = await seedPlan('other');
+    const before = await dump();
+
+    const attempts: Array<[string, string, unknown?]> = [
+      ['GET', `/api/plans/${mine}`],
+      ['PUT', `/api/plans/${mine}`, { working_title: 'Hijacked' }],
+      ['DELETE', `/api/plans/${mine}`],
+      ['POST', `/api/plans/${mine}/move`, { before_id: theirs }],
+      // Their own plan, positioned against one that isn't theirs.
+      ['POST', `/api/plans/${theirs}/move`, { after_id: mine }],
+      ['POST', `/api/plans/${mine}/duplicate`],
+      ['POST', '/api/plans', { working_title: 'Borrowed', template_id: 'tpl-dalton' }],
     ];
     for (const [method, path, body] of attempts) {
       const res = await call(method, path, body, 'other');

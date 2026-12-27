@@ -3,15 +3,17 @@
 ## Current Status
 
 Last updated: 2026-12-27
-In progress: nothing. **C1 multi-tenancy is done** (2026-12-27).
-Completed: Core workflow; Auto-Changelog Steps 1-4; UI Revamp; both C1 prerequisites (working tree committed as
-`5d9508d`, tests now build the database from `schema.sql` in `bdbeb6a`); C1. 53/53 tests pass; coverage 96.32%
-stmts / 89.44% branches / 93.75% funcs / 98.2% lines. Commits from `5d9508d` onward are local, not pushed.
-Next: **Phase P (Vlog Planner)**, then C2 (sign-in + YouTube Analytics OAuth), C3 (CTR Health), IG
+In progress: nothing. **P1 (Vlog Planner: tables, plan API, list page) is done** (2026-12-27).
+Completed: Core workflow; Auto-Changelog Steps 1-4; UI Revamp; C1 multi-tenancy; P1. 71/71 tests pass; coverage
+97.75% stmts / 93.91% branches / 95.83% funcs / 98.84% lines. Commits from `5d9508d` onward are local, not pushed.
+Next: **P2** (plan detail editor), then P3, P4, C2 (sign-in + YouTube Analytics OAuth), C3 (CTR Health), IG
 (optional Instagram module), C4 (billing). Wait for Dalton before starting each.
 Blocked on: nothing.
-Outstanding: a visual browser pass on the UI Revamp and Change History tab has never been done. Before go-live:
-batch the YouTube sync (see "Go-live risk") and reprovision remote D1 from `schema.sql`.
+Outstanding: Dalton to check the default template sections (see "What changed"); drag-and-drop reordering on the
+planner list (SortableJS not downloaded, needs Dalton's yes; up/down buttons work); an existing local database
+needs `scripts/p1-planner.sql` run once. A visual browser pass on the UI Revamp detail page and Change History tab
+has never been done. Before go-live: batch the YouTube sync (see "Go-live risk") and reprovision remote D1 from
+`schema.sql`.
 
 **Local-first (Dalton, 2026-09-30):** the project is built and verified locally only (local D1, `npm run dev`,
 `npm test`) until Dalton decides to go live. Prod is out of scope. An old deploy of the `ariadne` Worker exists and
@@ -103,6 +105,26 @@ rather than the original assumptions.
   users can't share a channel.
 - **Instagram analytics added as an optional later module (2026-12-27).** Phase IG, after C3. This changes the
   earlier "YouTube only" scope. Story numbers only; login route is decided by a spike (IG0).
+- **Vlog Planner P1 (DONE, 2026-12-27).** Five tables (`videos`, `plan_title_variants`, `plan_keywords`,
+  `plan_thumbnail_concepts`, `plan_templates`), `src/planner.ts` mounted at `/api/plans` (list, create, read,
+  update, delete, move, duplicate), and `public/plans.html` + `plans.js`, linked from a new Videos / Planner nav.
+  Upgrade an existing database with `scripts/p1-planner.sql` (safe to re-run). Choices made where the spec was
+  silent:
+  - `move` takes `{before_id}` or `{after_id}`. The list is ordered by `sequence_pos`; the Published section is
+    ordered by actual live date, newest first, with no reorder buttons.
+  - The list API takes `?q=` and `?status=` (archived excluded unless asked for, `all` includes it). The page
+    fetches `status=all` once and filters in the browser, like the dashboard.
+  - `PUT` changes columns only; the document (`/doc`, `/checks`) and the title/keyword/thumbnail endpoints are not
+    built. `youtube_video_id` cannot be set yet (P4). A status of `live` can be set by hand.
+  - A duplicate is unpublished (`planning`, or `idea` if the source was one), with no dates or test winners, fresh
+    item ids and cleared checkboxes.
+  - Until the P2 detail page exists, the list page's form edits title, location, one-line idea and target date.
+  - **Default template (needs Dalton's check).** From the handoff: the three hook beats, the eight pre-publish
+    items, the thumbnail-frame and payoff-reaction shots. **Not from the handoff** (it names no walkthrough
+    sections): Setup, First stop, Second stop, Payoff, Outro, the two storyline talking points, the establishing
+    shot, and where the outro's "ask a question / tease the next video" points sit. All section target durations
+    are 0.
+  - Drag-and-drop with vendored SortableJS is **not** done: it needs Dalton's yes to download the file.
 
 ---
 
@@ -929,7 +951,7 @@ view and export/import). Reuse `api()`, `qs`, `confirmModal`, `statusBadge`, `fo
 
 | Step | Scope |
 |---|---|
-| **P1** | `videos` + variant/keyword/concept/template tables, plan CRUD + move + duplicate, list view (search, filter, ordering, status model, now strip), default template seeded as a global `plan_templates` row, tests incl. tenant-isolation |
+| **P1** (done 2026-12-27) | `videos` + variant/keyword/concept/template tables, plan CRUD + move + duplicate, list view (search, filter, ordering, status model, now strip), default template seeded as a global `plan_templates` row, tests incl. tenant-isolation |
 | **P2** | Detail editor: overview, packaging, hook builder, walkthrough, pace budget, derived chapters, pre-publish checklist, disclosure flag, thumbnail concept images (≤ ~50 KB each) |
 | **P3** | Mobile-friendly Field view (online) + field-sheet export/import, after the real-device spike |
 | **P4** | Lifecycle link: sync hook, manual link, promote-to-test, target vs actual dates ("plan vs actual" view), one-time importer for the existing markdown plans and `Video_Review_Tracker.md` (throwaway; the existing files are the fixtures; location to be confirmed with Dalton) |

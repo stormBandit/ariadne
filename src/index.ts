@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { planner } from './planner';
 import { listTenants, resolveTenant, type Tenant } from './tenant';
 import { syncYouTubeUploads } from './youtube';
 
@@ -376,6 +377,8 @@ app.post('/api/sync/youtube', async (c) => {
     return c.json({ error: err instanceof Error ? err.message : 'sync failed' }, 502);
   }
 });
+
+app.route('/api/plans', planner);
 
 app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
