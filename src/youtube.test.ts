@@ -1,8 +1,11 @@
 import { env, fetchMock } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { app } from './index';
+import worker, { app } from './index';
 import { applySchema } from './test-schema';
 import { fetchRecentUploads, syncYouTubeUploads } from './youtube';
+
+const TENANT = { userId: 'dalton', uploadsPlaylistId: 'UUxxxx' };
+const OTHER = { userId: 'other', uploadsPlaylistId: 'UUyyyy' };
 
 // Lets a test attach title/thumbnail data to the shared, persistent
 // mockVideoStatuses handler for specific video IDs — this is how tests
@@ -176,7 +179,7 @@ describe('syncYouTubeUploads', () => {
       { videoId: 'v3', title: 'Third', publishedAt: '2026-01-03T00:00:00Z' },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.inserted).toBe(3);
     expect(result.skipped).toBe(0);
 
@@ -199,7 +202,7 @@ describe('syncYouTubeUploads', () => {
       { videoId: 'v3', title: 'Third', publishedAt: '2026-01-03T00:00:00Z' },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(1);
 
@@ -223,7 +226,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.skipped).toBe(1);
     expect(result.changelogged).toBe(1);
 
@@ -253,7 +256,7 @@ describe('syncYouTubeUploads', () => {
     videoSnippetOverrides.set('v1', { title: 'Same Title', thumbnailUrl: 'https://img.example/new.jpg' });
     mockPlaylistItems([]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const row = await env.DB.prepare('SELECT thumbnail_url FROM youtube_videos WHERE video_id = ?')
@@ -272,7 +275,7 @@ describe('syncYouTubeUploads', () => {
     thumbnailImageOverrides.set('v1', 'new-image');
     mockPlaylistItems([]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(1);
 
     const { results } = await env.DB.prepare('SELECT * FROM content_changelog').all();
@@ -293,7 +296,7 @@ describe('syncYouTubeUploads', () => {
   it('records a baseline thumbnail the first time it sees a video, without logging a change', async () => {
     mockPlaylistItems([{ videoId: 'v1', title: 'First', publishedAt: '2026-01-01T00:00:00Z' }]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const stored = await env.DB.prepare('SELECT image_hash, snapshot FROM video_thumbnails WHERE video_id = ?')
@@ -312,7 +315,7 @@ describe('syncYouTubeUploads', () => {
     thumbnailImageOverrides.set('v1', null);
     mockPlaylistItems([]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const stored = await env.DB.prepare('SELECT image_hash FROM video_thumbnails WHERE video_id = ?')
@@ -338,7 +341,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const { results } = await env.DB.prepare('SELECT * FROM content_changelog').all();
@@ -363,7 +366,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(2);
 
     const { results } = await env.DB.prepare('SELECT change_type FROM content_changelog ORDER BY change_type').all();
@@ -380,7 +383,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
 
     const row = await env.DB.prepare('SELECT thumbnail_url FROM youtube_videos WHERE video_id = ?')
       .bind('v1')
@@ -408,7 +411,7 @@ describe('syncYouTubeUploads', () => {
 
     mockPlaylistItems([{ videoId: 'v-new', title: 'Unrelated Recent Upload', publishedAt: '2026-01-05T00:00:00Z' }]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     // Both changes on v-old (title + thumbnail), found via reclassifyExisting.
     expect(result.changelogged).toBe(2);
 
@@ -440,7 +443,7 @@ describe('syncYouTubeUploads', () => {
 
     mockPlaylistItems([]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const row = await env.DB.prepare('SELECT title, thumbnail_url FROM youtube_videos WHERE video_id = ?')
@@ -455,5 +458,64 @@ describe('syncYouTubeUploads', () => {
     expect(res.status).toBe(502);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBeTruthy();
+  });
+});
+
+describe('syncYouTubeUploads tenant isolation', () => {
+  async function insertVideo(userId: string, videoId: string, title: string) {
+    await env.DB.prepare(
+      `INSERT INTO youtube_videos (user_id, video_id, title, source_url, status) VALUES (?, ?, ?, ?, 'live')`
+    )
+      .bind(userId, videoId, title, `https://www.youtube.com/watch?v=${videoId}`)
+      .run();
+  }
+
+  const all = async (sql: string) => (await env.DB.prepare(sql).all()).results;
+
+  it("never touches another tenant's videos, and stamps what it writes", async () => {
+    await insertVideo('dalton', 'theirs', 'Original');
+    await insertVideo('other', 'own', 'Before');
+    await seedThumbnail('theirs', 'their-old-image');
+    thumbnailImageOverrides.set('theirs', 'their-new-image');
+    videoSnippetOverrides.set('theirs', { title: 'Changed upstream' });
+    videoSnippetOverrides.set('own', { title: 'After' });
+
+    const theirRows = () =>
+      Promise.all([
+        all(`SELECT * FROM youtube_videos WHERE video_id = 'theirs'`),
+        all(`SELECT * FROM video_thumbnails WHERE video_id = 'theirs'`),
+        all(`SELECT * FROM content_changelog WHERE video_id = 'theirs'`),
+      ]);
+    const before = await theirRows();
+
+    // The other tenant's playlist also lists a video dalton already has.
+    mockPlaylistItems([
+      { videoId: 'theirs', title: 'Changed upstream', publishedAt: '2026-01-01T00:00:00Z' },
+      { videoId: 'new', title: 'Brand New', publishedAt: '2026-02-01T00:00:00Z' },
+    ]);
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', OTHER);
+
+    expect(result.inserted).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(await theirRows()).toEqual(before);
+    expect(await all(`SELECT video_id FROM youtube_videos WHERE user_id = 'other' ORDER BY video_id`)).toEqual([
+      { video_id: 'new' },
+      { video_id: 'own' },
+    ]);
+    expect(await all(`SELECT user_id, video_id FROM content_changelog`)).toEqual([
+      { user_id: 'other', video_id: 'own' },
+    ]);
+    expect(await all(`SELECT user_id, video_id FROM video_thumbnails WHERE video_id != 'theirs' ORDER BY video_id`)).toEqual([
+      { user_id: 'other', video_id: 'new' },
+      { user_id: 'other', video_id: 'own' },
+    ]);
+  });
+
+  it('runs the scheduled sync for the configured tenant', async () => {
+    mockPlaylistItems([{ videoId: 'cron1', title: 'From Cron', publishedAt: '2026-01-01T00:00:00Z' }]);
+
+    await worker.scheduled({} as ScheduledEvent, env as never, {} as ExecutionContext);
+
+    expect(await all(`SELECT user_id, video_id FROM youtube_videos`)).toEqual([{ user_id: 'dalton', video_id: 'cron1' }]);
   });
 });

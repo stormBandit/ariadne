@@ -2,61 +2,26 @@
 
 ## Current Status
 
-Last updated: 2026-09-29 (commits `12781e8`, `08b18d1`, `b48eba4` pushed to origin/main; UI Revamp committed
-as `1f53838` and dependency fix as `98984c5` — both local, not yet pushed)
-Completed: Core workflow. Auto-Changelog Steps 1-3 (schema, sync diffing incl. the all-videos reclassify fix,
-tests). OpenInApp removed from the Add-link UI. Test coverage tracked via `@vitest/coverage-istanbul` — baseline
-94.2%/84.37%/88.23%/95.89%, currently 94.14%/86.07%/89.18%/96.41% (flat; the 0.06pp stmt dip predates this
-work). Full details on all of the above are further down in this file and in "What changed."
-
-**Dependencies (2026-09-29):** production `npm audit --omit=dev` is clean — `hono` bumped to 4.13.11 within
-its existing `^4.6.0` range (lockfile-only change, `98984c5`). Remaining advisories (`ws`, `undici`, `sharp`,
-`esbuild`, `@vitest/mocker`) are dev-only (wrangler/miniflare/vitest; never shipped in the Worker) and are
-accepted for now. **Do not run `npm audit fix --force`:** it pulls vitest 5, which no
-`@cloudflare/vitest-pool-workers` release supports, and breaks `npm install` with ERESOLVE. Clearing the
-dev-only advisories properly is its own migration (vitest 4.1 + pool-workers 0.22 + wrangler 4 +
-workers-types v5, new `cloudflareTest` config, and rewriting `youtube.test.ts` off `fetchMock`, which 0.22
-removed); even then 0.22 pins a wrangler version audit still flags. Not scheduled.
-
-**UI Revamp — done and committed (`1f53838`), per the planner agent's spec in "Auto-Changelog — Build
-substeps" → "UI Revamp", plus two follow-up rounds (responsive layer, tab merge + infoTip fix).**
-Dashboard is now a table (thumbnail/title+date/status/test columns, 1100px wide, with a status badge above the
-title rather than its own column per Dalton's call, 2026-09-23; the plan's earlier "remove status entirely"
-language has been withdrawn — that decision is deferred, not settled either way). Detail page has a persistent
-video header (thumbnail from
-`thumbnail_url` w/ CDN fallback, title, date, status + Shorts badges, Studio/Watch links) above 4 tabs
-(Keywords / Links & Messages / Testing / Change History — Links and Messages were merged into one panel in a
-follow-up; the last tab is a placeholder, not wired to `content_changelog` data yet, but its `infoTip()` now
-uses a working CSS `::after` tooltip instead of the original broken native-`title` version). Responsive layer
-added for <768px (table scrolls horizontally via a JS-injected wrapper, video header stacks, forms wrap). Nav
-bar has no page links (single-page app right now — a Phase 3 CTR Health link is commented in for later). Shared
-sticky nav bar with a Sync button on both pages. `app.js` split into `utils.js` (shared helpers + new
-`infoTip()`), `dashboard.js`, `content.js` — no duplicate function definitions. Fixed a gap the spec didn't call
-out: the nav's Sync button needed wiring on both pages, not just the dashboard (`initSyncButton()` in
-`utils.js`). No backend/schema changes across any of this. **Not visually verified** — no
-`chromium-cli`/`playwright` available in this environment; verified instead via
-`node --check`, a full `qs()`-id-vs-HTML audit (zero mismatches), tab-key matching, and the full backend suite
-(40/40, untouched). Full done-check is in the "Done-check for this phase" list under UI Revamp — recommend an
-actual visual pass before calling this fully shipped.
-**Auto-Changelog Step 4 — done (2026-10-30, not yet committed).** Change History tab now lists real
-`content_changelog` rows. While building it, found that thumbnail detection had never worked: YouTube serves a
-replaced thumbnail at the same `i.ytimg.com/vi/<id>/...` URL, so the Step 2 URL comparison can't see changes
-(the 99 thumbnail rows already in local D1 were all `old_value = NULL` noise from the first `thumbnail_url`
-backfill; the API now filters those out). Fixed by hashing the mqdefault image bytes each sync, stored with a
-snapshot in a new `video_thumbnails` table — see Step 4 below. Thumbnail edits made before this fix weren't
-captured (there was no "before" snapshot); baselines exist for every video as of 2026-10-30.
-**Local-first (Dalton, 2026-09-30):** the project is being built and verified locally only (local D1,
-`npm run dev`, `npm test`) until Dalton decides to go live. Prod is out of scope — the remote D1 migration is
-no longer a blocker. For the record: an old deploy of the `ariadne` Worker exists, and remote D1 is still on
-the original scaffold schema (`content`/`links`/`messages` only, 38 synced rows, links/messages empty), so a
-fresh reprovision from `schema.sql` will be needed at go-live, not an incremental migration.
+Last updated: 2026-12-27
+In progress: nothing. **C1 multi-tenancy is done** (2026-12-27).
+Completed: Core workflow; Auto-Changelog Steps 1-4; UI Revamp; both C1 prerequisites (working tree committed as
+`5d9508d`, tests now build the database from `schema.sql` in `bdbeb6a`); C1. 53/53 tests pass; coverage 96.32%
+stmts / 89.44% branches / 93.75% funcs / 98.2% lines. Commits from `5d9508d` onward are local, not pushed.
+Next: **Phase P (Vlog Planner)**, then C2 (sign-in + YouTube Analytics OAuth), C3 (CTR Health), IG
+(optional Instagram module), C4 (billing). Wait for Dalton before starting each.
 Blocked on: nothing.
-Next (Dalton, 2026-12-15): settle the uncommitted working tree and fix the test-schema drift (Phase P
-"Prerequisites"), then **C1 multi-tenancy**, then **Phase P — Vlog Planner** (new, see below), then C2 OAuth and
-C3 CTR Health. Nothing in that chain has started. Auto-Changelog Step 4 is already done, so it is no longer a
-candidate for "next". The "no internet" warning in "Nice to Haves" could ride along with whichever frontend work
-comes first — options to be proposed to Dalton before building. A visual browser pass on the UI Revamp is still
-outstanding.
+Outstanding: a visual browser pass on the UI Revamp and Change History tab has never been done. Before go-live:
+batch the YouTube sync (see "Go-live risk") and reprovision remote D1 from `schema.sql`.
+
+**Local-first (Dalton, 2026-09-30):** the project is built and verified locally only (local D1, `npm run dev`,
+`npm test`) until Dalton decides to go live. Prod is out of scope. An old deploy of the `ariadne` Worker exists and
+remote D1 is still on the original scaffold schema, so go-live needs a fresh reprovision, not a migration.
+
+**Dependencies (2026-09-29):** production `npm audit --omit=dev` is clean. Remaining advisories are dev-only
+(wrangler/miniflare/vitest; never shipped in the Worker) and accepted for now. **Do not run `npm audit fix
+--force`:** it pulls vitest 5, which no `@cloudflare/vitest-pool-workers` release supports, and breaks
+`npm install`. Clearing them properly is its own migration (vitest 4.1 + pool-workers 0.22 + wrangler 4 +
+workers-types v5, new `cloudflareTest` config, and rewriting `youtube.test.ts` off `fetchMock`). Not scheduled.
 
 **Direction change (2026-09-29):** Ariadne is shifting from a single-channel tool to a paid product for other
 creators. The initial build stays $0. The OAuth restriction was removed from `CLAUDE.md`. Competitive research and
@@ -128,6 +93,14 @@ rather than the original assumptions.
   `youtube_videos` rather than altering it, and keep thumbnail concept images in D1 (R2 deferred; it appears to
   need a card on file and has no hard spending cap). Field workflow v1 is export/fill/re-import plus online mobile
   editing; offline editing waits on a native-app decision.
+- **C1 multi-tenancy (DONE, 2026-12-27).** Every table has `user_id` and every query filters on it, except one
+  in the sync that must see whether *anyone* already has a video ID. `src/tenant.ts` is the only place that decides
+  who the user is; until C2 it returns `'dalton'` and the playlist in `wrangler.toml` (there is no users table yet).
+  Adding a child row to a video you don't own, or that doesn't exist, now returns 404. Existing databases are
+  upgraded with `scripts/c1-tenancy.sql` (applied to local D1; pre-migration copy in `.wrangler/backups/`).
+  Isolation tests are in `src/tenancy.test.ts` and `src/youtube.test.ts`. One limit to revisit in C2/C5:
+  `video_id` is still the primary key, so a video belongs to one tenant only (whoever syncs it first), and two
+  users can't share a channel.
 - **Instagram analytics added as an optional later module (2026-12-27).** Phase IG, after C3. This changes the
   earlier "YouTube only" scope. Story numbers only; login route is decided by a spike (IG0).
 
@@ -1355,6 +1328,9 @@ schema change, run the specific `ALTER TABLE` / `CREATE TABLE` statements for wh
 ```bash
 npx wrangler d1 execute ariadne --file=schema.sql          # fresh DB only (local or remote)
 npx wrangler d1 execute ariadne --remote --file=schema.sql # fresh DB only (local or remote)
+
+# C1 tenancy migration — run once against a DB provisioned before 2026-12-27:
+npx wrangler d1 execute ariadne --local --file=scripts/c1-tenancy.sql
 
 # Auto-Changelog migration (Step 1) — run against an already-provisioned DB:
 npx wrangler d1 execute ariadne --local --command "ALTER TABLE youtube_videos ADD COLUMN thumbnail_url TEXT;"

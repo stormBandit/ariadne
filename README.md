@@ -49,6 +49,8 @@ youtube_videos           links                     messages
 
 `content_changelog` (not drawn above) holds auto-detected live title/thumbnail changes, written by the YouTube sync. Thumbnail changes are detected by hashing the image bytes, not by comparing `thumbnail_url` — YouTube keeps the same URL when a thumbnail is replaced. `video_thumbnails` stores each video's latest image hash plus a small snapshot (data URL), since the old image vanishes from YouTube's CDN once it's replaced; a thumbnail changelog row's `old_value`/`new_value` are those snapshots.
 
+Every table also has a `user_id` column (not drawn), and every query filters on it. `src/tenant.ts` decides who the current user is; until sign-in exists that is always `'dalton'`. A database created before this column existed needs `npx wrangler d1 execute ariadne --local --file=scripts/c1-tenancy.sql` once.
+
 `tests.test_type` is `'title'` or `'thumbnail'` — both currently share the `tests`/`test_variants` tables, with `test_variants.value` holding either the title text or a base64 thumbnail image depending on type. `tests.status` is `'conclusive'` or `'inconclusive'`; a test with no `end_date` yet is treated as still running by the UI.
 
 ## API endpoints

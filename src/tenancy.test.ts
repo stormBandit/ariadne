@@ -1,0 +1,136 @@
+import { env } from 'cloudflare:test';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { app } from './index';
+import { applySchema } from './test-schema';
+
+const TABLES = [
+  'content_changelog',
+  'video_thumbnails',
+  'test_variants',
+  'tests',
+  'keywords',
+  'messages',
+  'links',
+  'youtube_videos',
+];
+
+beforeAll(async () => {
+  await applySchema(env.DB);
+});
+
+beforeEach(async () => {
+  for (const table of TABLES) await env.DB.exec(`DELETE FROM ${table}`);
+});
+
+// Makes a request as the default tenant, or as `tenant` when given.
+function call(method: string, path: string, body?: unknown, tenant?: string) {
+  return app.request(
+    path,
+    { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined },
+    tenant ? { ...env, TENANT_ID: tenant } : env
+  );
+}
+
+async function createVideo(videoId: string, userId: string) {
+  await env.DB.prepare(`INSERT INTO youtube_videos (user_id, video_id, title) VALUES (?, ?, ?)`)
+    .bind(userId, videoId, `Video ${videoId}`)
+    .run();
+}
+
+// One of everything on a video, created through the API as its owner.
+async function seed(videoId: string, userId: string) {
+  await createVideo(videoId, userId);
+  const post = async (kind: string, body: unknown) => {
+    const res = await call('POST', `/api/content/${videoId}/${kind}`, body, userId);
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { id: number }).id;
+  };
+  const ids = {
+    link: await post('links', { type: 'other', url: 'https://example.com' }),
+    message: await post('messages', { message_body: 'hello' }),
+    keyword: await post('keywords', { keyword: 'halifax' }),
+    test: await post('tests', { test_type: 'title', variants: [{ value: 'A' }, { value: 'B' }] }),
+  };
+  await env.DB.prepare(
+    `INSERT INTO content_changelog (user_id, video_id, changed_at, change_type, old_value, new_value)
+     VALUES (?, ?, '2026-01-01T00:00:00Z', 'title', 'Old', 'New')`
+  )
+    .bind(userId, videoId)
+    .run();
+  return ids;
+}
+
+async function dump() {
+  const rows: Record<string, unknown[]> = {};
+  for (const table of TABLES) rows[table] = (await env.DB.prepare(`SELECT * FROM ${table}`).all()).results;
+  return rows;
+}
+
+describe('tenant isolation', () => {
+  it('every table has a user_id column', async () => {
+    const { results: tables } = await env.DB.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'`
+    ).all<{ name: string }>();
+    expect(tables.map((t) => t.name).sort()).toEqual([...TABLES].sort());
+    for (const { name } of tables) {
+      const { results: columns } = await env.DB.prepare(`PRAGMA table_info(${name})`).all<{ name: string }>();
+      expect(columns.map((c) => c.name), name).toContain('user_id');
+    }
+  });
+
+  it('stamps every row with its owner', async () => {
+    await seed('theirs', 'other');
+    const rows = await dump();
+    for (const table of TABLES.filter((t) => t !== 'video_thumbnails')) {
+      expect(rows[table].length, table).toBeGreaterThan(0);
+      for (const row of rows[table] as Array<{ user_id: string }>) expect(row.user_id, table).toBe('other');
+    }
+  });
+
+  it('lists and shows only your own videos', async () => {
+    await seed('mine', 'dalton');
+    await seed('theirs', 'other');
+
+    for (const [tenant, own, foreign] of [
+      ['dalton', 'mine', 'theirs'],
+      ['other', 'theirs', 'mine'],
+    ]) {
+      const list = (await (await call('GET', '/api/content', undefined, tenant)).json()) as Array<{ video_id: string }>;
+      expect(list.map((v) => v.video_id)).toEqual([own]);
+      expect((await call('GET', `/api/content/${own}`, undefined, tenant)).status).toBe(200);
+      expect((await call('GET', `/api/content/${foreign}`, undefined, tenant)).status).toBe(404);
+    }
+  });
+
+  it('404s every write against another tenant and leaves their data untouched', async () => {
+    const ids = await seed('mine', 'dalton');
+    const before = await dump();
+    const variants = [{ value: 'X' }, { value: 'Y' }];
+
+    const attempts: Array<[string, string, unknown?]> = [
+      ['PUT', '/api/content/mine', { title: 'Hijacked' }],
+      ['DELETE', '/api/content/mine'],
+      ['POST', '/api/content/mine/links', { type: 'other', url: 'https://evil.example' }],
+      ['POST', '/api/content/mine/messages', { message_body: 'hijack' }],
+      ['POST', '/api/content/mine/keywords', { keyword: 'hijack' }],
+      ['POST', '/api/content/mine/tests', { test_type: 'title', variants }],
+      ['PUT', `/api/links/${ids.link}`, { url: 'https://evil.example' }],
+      ['DELETE', `/api/links/${ids.link}`],
+      ['DELETE', `/api/messages/${ids.message}`],
+      ['DELETE', `/api/keywords/${ids.keyword}`],
+      ['PUT', `/api/tests/${ids.test}`, { variants }],
+      ['DELETE', `/api/tests/${ids.test}`],
+    ];
+    for (const [method, path, body] of attempts) {
+      const res = await call(method, path, body, 'other');
+      expect(res.status, `${method} ${path}`).toBe(404);
+    }
+
+    expect(await dump()).toEqual(before);
+  });
+
+  it('404s adding to a video that does not exist', async () => {
+    const res = await call('POST', '/api/content/nope/links', { type: 'other', url: 'https://example.com' });
+    expect(res.status).toBe(404);
+  });
+});

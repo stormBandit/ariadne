@@ -1,3 +1,5 @@
+import type { Tenant } from './tenant';
+
 export interface YouTubeVideo {
   videoId: string;
   title: string;
@@ -180,50 +182,61 @@ async function fetchThumbnailSnapshot(videoId: string): Promise<ThumbnailSnapsho
   }
 }
 
-function upsertThumbnailStatement(db: D1Database, videoId: string, snapshot: ThumbnailSnapshot) {
+function upsertThumbnailStatement(db: D1Database, userId: string, videoId: string, snapshot: ThumbnailSnapshot) {
   return db
     .prepare(
-      `INSERT INTO video_thumbnails (video_id, image_hash, snapshot, updated_at) VALUES (?, ?, ?, ?)
+      `INSERT INTO video_thumbnails (user_id, video_id, image_hash, snapshot, updated_at) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (video_id) DO UPDATE SET image_hash = excluded.image_hash, snapshot = excluded.snapshot,
          updated_at = excluded.updated_at`
     )
-    .bind(videoId, snapshot.hash, snapshot.dataUrl, new Date().toISOString());
+    .bind(userId, videoId, snapshot.hash, snapshot.dataUrl, new Date().toISOString());
 }
 
 // Applies a video's detected title/thumbnail changes and writes their
 // content_changelog rows in a single D1 batch, so the stored value and its
 // log entry can never drift out of sync.
-async function applyContentChanges(db: D1Database, videoId: string, changes: ContentChange[]): Promise<void> {
+async function applyContentChanges(
+  db: D1Database,
+  userId: string,
+  videoId: string,
+  changes: ContentChange[]
+): Promise<void> {
   if (changes.length === 0) return;
   const changedAt = new Date().toISOString();
   const statements = changes.flatMap((change) => [
     change.type === 'title'
-      ? db.prepare('UPDATE youtube_videos SET title = ? WHERE video_id = ?').bind(change.newValue, videoId)
-      : upsertThumbnailStatement(db, videoId, { hash: change.hash, dataUrl: change.newValue }),
+      ? db
+          .prepare('UPDATE youtube_videos SET title = ? WHERE video_id = ? AND user_id = ?')
+          .bind(change.newValue, videoId, userId)
+      : upsertThumbnailStatement(db, userId, videoId, { hash: change.hash, dataUrl: change.newValue }),
     db
       .prepare(
-        `INSERT INTO content_changelog (video_id, changed_at, change_type, old_value, new_value)
-         VALUES (?, ?, ?, ?, ?)`
+        `INSERT INTO content_changelog (user_id, video_id, changed_at, change_type, old_value, new_value)
+         VALUES (?, ?, ?, ?, ?, ?)`
       )
-      .bind(videoId, changedAt, change.type, change.oldValue, change.newValue),
+      .bind(userId, videoId, changedAt, change.type, change.oldValue, change.newValue),
   ]);
   await db.batch(statements);
 }
 
-// Reclassifies every stored video (not just the ones fetchRecentUploads just
+// Reclassifies every one of the tenant's stored videos (not just the ones fetchRecentUploads just
 // returned) by re-running the redirect check and re-fetching status, title,
 // and thumbnail from the API, updating any fields that have changed. This is
 // what catches a title/thumbnail edit on an old video that's long since
 // fallen out of the "recent uploads" window fetchRecentUploads looks at.
 async function reclassifyExisting(
   db: D1Database,
-  apiKey: string
+  apiKey: string,
+  userId: string
 ): Promise<{ reclassified: number; changelogged: number }> {
   const { results } = await db
     .prepare(
       `SELECT v.video_id, v.title, v.thumbnail_url, t.image_hash, t.snapshot
-       FROM youtube_videos v LEFT JOIN video_thumbnails t ON t.video_id = v.video_id`
+       FROM youtube_videos v
+       LEFT JOIN video_thumbnails t ON t.video_id = v.video_id AND t.user_id = v.user_id
+       WHERE v.user_id = ?`
     )
+    .bind(userId)
     .all<{
       video_id: string;
       title: string;
@@ -253,9 +266,9 @@ async function reclassifyExisting(
     if (resolved) {
       const { meta } = await db
         .prepare(
-          'UPDATE youtube_videos SET source_url = ?, video_type = ?, status = ? WHERE video_id = ? AND (source_url != ? OR video_type != ? OR status != ?)'
+          'UPDATE youtube_videos SET source_url = ?, video_type = ?, status = ? WHERE video_id = ? AND user_id = ? AND (source_url != ? OR video_type != ? OR status != ?)'
         )
-        .bind(resolved.sourceUrl, resolved.videoType, status, row.video_id, resolved.sourceUrl, resolved.videoType, status)
+        .bind(resolved.sourceUrl, resolved.videoType, status, row.video_id, userId, resolved.sourceUrl, resolved.videoType, status)
         .run();
       if (meta.changes > 0) reclassified++;
     }
@@ -265,8 +278,8 @@ async function reclassifyExisting(
     // keep it current without logging anything.
     if (details?.thumbnailUrl && details.thumbnailUrl !== row.thumbnail_url) {
       await db
-        .prepare('UPDATE youtube_videos SET thumbnail_url = ? WHERE video_id = ?')
-        .bind(details.thumbnailUrl, row.video_id)
+        .prepare('UPDATE youtube_videos SET thumbnail_url = ? WHERE video_id = ? AND user_id = ?')
+        .bind(details.thumbnailUrl, row.video_id, userId)
         .run();
     }
 
@@ -279,13 +292,13 @@ async function reclassifyExisting(
       changes.push({ type: 'thumbnail', oldValue: row.snapshot, newValue: snapshot.dataUrl, hash: snapshot.hash });
     }
     if (changes.length > 0) {
-      await applyContentChanges(db, row.video_id, changes);
+      await applyContentChanges(db, userId, row.video_id, changes);
       changelogged += changes.length;
     }
     // First time we've seen this video's thumbnail: record a baseline to diff
     // future syncs against. Nothing to log — there's no "before" yet.
     if (snapshot && !row.image_hash) {
-      await upsertThumbnailStatement(db, row.video_id, snapshot).run();
+      await upsertThumbnailStatement(db, userId, row.video_id, snapshot).run();
     }
   }
 
@@ -295,7 +308,7 @@ async function reclassifyExisting(
 export async function syncYouTubeUploads(
   db: D1Database,
   apiKey: string,
-  uploadsPlaylistId: string
+  { userId, uploadsPlaylistId }: Tenant
 ): Promise<SyncResult> {
   const videos = await fetchRecentUploads(apiKey, uploadsPlaylistId);
 
@@ -310,12 +323,15 @@ export async function syncYouTubeUploads(
 
   for (const video of videos) {
     const existing = await db
-      .prepare('SELECT title FROM youtube_videos WHERE video_id = ?')
+      // Deliberately not filtered by user_id: video_id is the primary key, so
+      // we need to know if anyone already has it before inserting.
+      .prepare('SELECT user_id, title FROM youtube_videos WHERE video_id = ?')
       .bind(video.videoId)
-      .first<{ title: string }>();
+      .first<{ user_id: string; title: string }>();
 
     if (existing) {
       result.skipped++;
+      if (existing.user_id !== userId) continue;
 
       // Thumbnail changes are detected by reclassifyExisting below, which
       // checks every stored video (this one included).
@@ -324,7 +340,7 @@ export async function syncYouTubeUploads(
         changes.push({ type: 'title', oldValue: existing.title, newValue: video.title });
       }
       if (changes.length > 0) {
-        await applyContentChanges(db, video.videoId, changes);
+        await applyContentChanges(db, userId, video.videoId, changes);
         result.changelogged += changes.length;
       }
       continue;
@@ -332,10 +348,12 @@ export async function syncYouTubeUploads(
 
     await db
       .prepare(
-        `INSERT INTO youtube_videos (video_id, title, source_url, publish_date, status, video_type, thumbnail_url)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO youtube_videos
+           (user_id, video_id, title, source_url, publish_date, status, video_type, thumbnail_url)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .bind(
+        userId,
         video.videoId,
         video.title,
         video.sourceUrl,
@@ -350,7 +368,7 @@ export async function syncYouTubeUploads(
     result.insertedTitles.push(video.title);
   }
 
-  const reclassifyResult = await reclassifyExisting(db, apiKey);
+  const reclassifyResult = await reclassifyExisting(db, apiKey, userId);
   result.reclassified = reclassifyResult.reclassified;
   result.changelogged += reclassifyResult.changelogged;
 

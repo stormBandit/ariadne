@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { listTenants, resolveTenant, type Tenant } from './tenant';
 import { syncYouTubeUploads } from './youtube';
 
 type Bindings = {
@@ -8,7 +9,22 @@ type Bindings = {
   YOUTUBE_UPLOADS_PLAYLIST_ID: string;
 };
 
-const app = new Hono<{ Bindings: Bindings }>();
+const app = new Hono<{ Bindings: Bindings; Variables: { tenant: Tenant } }>();
+
+app.use('/api/*', async (c, next) => {
+  c.set('tenant', resolveTenant(c.env));
+  await next();
+});
+
+// Child rows may only be attached to a video the tenant owns. Another tenant's
+// video is reported as missing, the same as one that doesn't exist.
+async function ownsVideo(db: D1Database, userId: string, videoId: string): Promise<boolean> {
+  const row = await db
+    .prepare('SELECT 1 FROM youtube_videos WHERE video_id = ? AND user_id = ?')
+    .bind(videoId, userId)
+    .first();
+  return row !== null;
+}
 
 app.get('/api/content', async (c) => {
   // {title,thumbnail}_test_status/_end_date reflect the most recently created
@@ -17,7 +33,7 @@ app.get('/api/content', async (c) => {
   // rather than joining full test rows. test_titles holds every title-test
   // variant (newline-separated) so the dashboard search can match them.
   const latest = (type: string, col: string) =>
-    `(SELECT t.${col} FROM tests t WHERE t.content_id = v.video_id AND t.test_type = '${type}'
+    `(SELECT t.${col} FROM tests t WHERE t.content_id = v.video_id AND t.user_id = v.user_id AND t.test_type = '${type}'
         ORDER BY t.created_at DESC, t.id DESC LIMIT 1)`;
   const { results } = await c.env.DB.prepare(
     `SELECT v.*,
@@ -27,47 +43,51 @@ app.get('/api/content', async (c) => {
        ${latest('thumbnail', 'end_date')} AS thumbnail_test_end_date,
        (SELECT group_concat(tv.value, char(10)) FROM test_variants tv
           JOIN tests t ON t.id = tv.test_id
-          WHERE t.content_id = v.video_id AND t.test_type = 'title') AS test_titles
+          WHERE t.content_id = v.video_id AND t.user_id = v.user_id AND t.test_type = 'title') AS test_titles
      FROM youtube_videos v
+     WHERE v.user_id = ?
      ORDER BY v.publish_date DESC NULLS LAST, v.created_at DESC`
-  ).all();
+  )
+    .bind(c.var.tenant.userId)
+    .all();
   return c.json(results);
 });
 
 app.get('/api/content/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const content = await c.env.DB.prepare('SELECT * FROM youtube_videos WHERE video_id = ?')
-    .bind(id)
+  const content = await c.env.DB.prepare('SELECT * FROM youtube_videos WHERE video_id = ? AND user_id = ?')
+    .bind(id, userId)
     .first();
   if (!content) {
     return c.json({ error: 'not found' }, 404);
   }
   const { results: links } = await c.env.DB.prepare(
-    'SELECT * FROM links WHERE content_id = ? ORDER BY created_at'
+    'SELECT * FROM links WHERE content_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(id)
+    .bind(id, userId)
     .all();
   const { results: messages } = await c.env.DB.prepare(
-    'SELECT * FROM messages WHERE content_id = ? ORDER BY created_at'
+    'SELECT * FROM messages WHERE content_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(id)
+    .bind(id, userId)
     .all();
   const { results: keywords } = await c.env.DB.prepare(
-    'SELECT * FROM keywords WHERE content_id = ? ORDER BY created_at'
+    'SELECT * FROM keywords WHERE content_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(id)
+    .bind(id, userId)
     .all();
   const { results: tests } = await c.env.DB.prepare(
-    'SELECT * FROM tests WHERE content_id = ? ORDER BY created_at'
+    'SELECT * FROM tests WHERE content_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(id)
+    .bind(id, userId)
     .all<{ id: number }>();
   const { results: variants } = await c.env.DB.prepare(
     `SELECT test_variants.* FROM test_variants
      JOIN tests ON tests.id = test_variants.test_id
-     WHERE tests.content_id = ? ORDER BY test_variants.created_at`
+     WHERE tests.content_id = ? AND test_variants.user_id = ? ORDER BY test_variants.created_at`
   )
-    .bind(id)
+    .bind(id, userId)
     .all<{ test_id: number }>();
   const testsWithVariants = tests.map((test) => ({
     ...test,
@@ -77,15 +97,16 @@ app.get('/api/content/:id', async (c) => {
   // backfill (stored for the first time, not changed), so they're excluded.
   const { results: changelog } = await c.env.DB.prepare(
     `SELECT * FROM content_changelog
-     WHERE video_id = ? AND NOT (change_type = 'thumbnail' AND old_value IS NULL)
+     WHERE video_id = ? AND user_id = ? AND NOT (change_type = 'thumbnail' AND old_value IS NULL)
      ORDER BY changed_at DESC, id DESC`
   )
-    .bind(id)
+    .bind(id, userId)
     .all();
   return c.json({ ...content, links, messages, keywords, tests: testsWithVariants, changelog });
 });
 
 app.put('/api/content/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
   const { title, source_url, publish_date, status, video_type } = await c.req.json();
   const { meta } = await c.env.DB.prepare(
@@ -95,20 +116,25 @@ app.put('/api/content/:id', async (c) => {
          publish_date = COALESCE(?, publish_date),
          status = COALESCE(?, status),
          video_type = COALESCE(?, video_type)
-     WHERE video_id = ?`
+     WHERE video_id = ? AND user_id = ?`
   )
-    .bind(title ?? null, source_url ?? null, publish_date ?? null, status ?? null, video_type ?? null, id)
+    .bind(title ?? null, source_url ?? null, publish_date ?? null, status ?? null, video_type ?? null, id, userId)
     .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
-  const row = await c.env.DB.prepare('SELECT * FROM youtube_videos WHERE video_id = ?').bind(id).first();
+  const row = await c.env.DB.prepare('SELECT * FROM youtube_videos WHERE video_id = ? AND user_id = ?')
+    .bind(id, userId)
+    .first();
   return c.json(row);
 });
 
 app.delete('/api/content/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const { meta } = await c.env.DB.prepare('DELETE FROM youtube_videos WHERE video_id = ?').bind(id).run();
+  const { meta } = await c.env.DB.prepare('DELETE FROM youtube_videos WHERE video_id = ? AND user_id = ?')
+    .bind(id, userId)
+    .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
@@ -121,18 +147,23 @@ app.post('/api/content/:id/links', async (c) => {
   if (!type || !url) {
     return c.json({ error: 'type and url are required' }, 400);
   }
+  const { userId } = c.var.tenant;
+  if (!(await ownsVideo(c.env.DB, userId, contentId))) {
+    return c.json({ error: 'not found' }, 404);
+  }
   const { meta } = await c.env.DB.prepare(
-    'INSERT INTO links (content_id, type, label, url) VALUES (?, ?, ?, ?)'
+    'INSERT INTO links (user_id, content_id, type, label, url) VALUES (?, ?, ?, ?, ?)'
   )
-    .bind(contentId, type, label ?? null, url)
+    .bind(userId, contentId, type, label ?? null, url)
     .run();
-  const row = await c.env.DB.prepare('SELECT * FROM links WHERE id = ?')
-    .bind(meta.last_row_id)
+  const row = await c.env.DB.prepare('SELECT * FROM links WHERE id = ? AND user_id = ?')
+    .bind(meta.last_row_id, userId)
     .first();
   return c.json(row, 201);
 });
 
 app.put('/api/links/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
   const { type, label, url } = await c.req.json();
   const { meta } = await c.env.DB.prepare(
@@ -140,20 +171,23 @@ app.put('/api/links/:id', async (c) => {
      SET type = COALESCE(?, type),
          label = COALESCE(?, label),
          url = COALESCE(?, url)
-     WHERE id = ?`
+     WHERE id = ? AND user_id = ?`
   )
-    .bind(type ?? null, label ?? null, url ?? null, id)
+    .bind(type ?? null, label ?? null, url ?? null, id, userId)
     .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
-  const row = await c.env.DB.prepare('SELECT * FROM links WHERE id = ?').bind(id).first();
+  const row = await c.env.DB.prepare('SELECT * FROM links WHERE id = ? AND user_id = ?').bind(id, userId).first();
   return c.json(row);
 });
 
 app.delete('/api/links/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const { meta } = await c.env.DB.prepare('DELETE FROM links WHERE id = ?').bind(id).run();
+  const { meta } = await c.env.DB.prepare('DELETE FROM links WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
+    .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
@@ -166,20 +200,27 @@ app.post('/api/content/:id/messages', async (c) => {
   if (!message_body) {
     return c.json({ error: 'message_body is required' }, 400);
   }
+  const { userId } = c.var.tenant;
+  if (!(await ownsVideo(c.env.DB, userId, contentId))) {
+    return c.json({ error: 'not found' }, 404);
+  }
   const { meta } = await c.env.DB.prepare(
-    'INSERT INTO messages (content_id, platform, trigger_word, message_body) VALUES (?, ?, ?, ?)'
+    'INSERT INTO messages (user_id, content_id, platform, trigger_word, message_body) VALUES (?, ?, ?, ?, ?)'
   )
-    .bind(contentId, platform ?? null, trigger_word ?? null, message_body)
+    .bind(userId, contentId, platform ?? null, trigger_word ?? null, message_body)
     .run();
-  const row = await c.env.DB.prepare('SELECT * FROM messages WHERE id = ?')
-    .bind(meta.last_row_id)
+  const row = await c.env.DB.prepare('SELECT * FROM messages WHERE id = ? AND user_id = ?')
+    .bind(meta.last_row_id, userId)
     .first();
   return c.json(row, 201);
 });
 
 app.delete('/api/messages/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const { meta } = await c.env.DB.prepare('DELETE FROM messages WHERE id = ?').bind(id).run();
+  const { meta } = await c.env.DB.prepare('DELETE FROM messages WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
+    .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
@@ -197,20 +238,27 @@ app.post('/api/content/:id/keywords', async (c) => {
   if (search_volume && !SEARCH_VOLUMES.includes(search_volume)) {
     return c.json({ error: `search_volume must be one of: ${SEARCH_VOLUMES.join(', ')}` }, 400);
   }
+  const { userId } = c.var.tenant;
+  if (!(await ownsVideo(c.env.DB, userId, contentId))) {
+    return c.json({ error: 'not found' }, 404);
+  }
   const { meta } = await c.env.DB.prepare(
-    'INSERT INTO keywords (content_id, keyword, weighted_score, search_volume) VALUES (?, ?, ?, ?)'
+    'INSERT INTO keywords (user_id, content_id, keyword, weighted_score, search_volume) VALUES (?, ?, ?, ?, ?)'
   )
-    .bind(contentId, keyword, weighted_score ?? null, search_volume ?? null)
+    .bind(userId, contentId, keyword, weighted_score ?? null, search_volume ?? null)
     .run();
-  const row = await c.env.DB.prepare('SELECT * FROM keywords WHERE id = ?')
-    .bind(meta.last_row_id)
+  const row = await c.env.DB.prepare('SELECT * FROM keywords WHERE id = ? AND user_id = ?')
+    .bind(meta.last_row_id, userId)
     .first();
   return c.json(row, 201);
 });
 
 app.delete('/api/keywords/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const { meta } = await c.env.DB.prepare('DELETE FROM keywords WHERE id = ?').bind(id).run();
+  const { meta } = await c.env.DB.prepare('DELETE FROM keywords WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
+    .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
@@ -231,35 +279,42 @@ app.post('/api/content/:id/tests', async (c) => {
   if (variants.some((v) => !v.value)) {
     return c.json({ error: 'every variant requires a value' }, 400);
   }
+  const { userId } = c.var.tenant;
+  if (!(await ownsVideo(c.env.DB, userId, contentId))) {
+    return c.json({ error: 'not found' }, 404);
+  }
   const { meta } = await c.env.DB.prepare(
-    `INSERT INTO tests (content_id, test_type, status, start_date, end_date, notes)
-     VALUES (?, ?, COALESCE(?, 'inconclusive'), ?, ?, ?)`
+    `INSERT INTO tests (user_id, content_id, test_type, status, start_date, end_date, notes)
+     VALUES (?, ?, ?, COALESCE(?, 'inconclusive'), ?, ?, ?)`
   )
-    .bind(contentId, test_type, status ?? null, start_date ?? null, end_date ?? null, notes ?? null)
+    .bind(userId, contentId, test_type, status ?? null, start_date ?? null, end_date ?? null, notes ?? null)
     .run();
   const testId = meta.last_row_id;
 
   for (const variant of variants) {
     await c.env.DB.prepare(
-      'INSERT INTO test_variants (test_id, value, watch_time_share) VALUES (?, ?, ?)'
+      'INSERT INTO test_variants (user_id, test_id, value, watch_time_share) VALUES (?, ?, ?, ?)'
     )
-      .bind(testId, variant.value, variant.watch_time_share ?? null)
+      .bind(userId, testId, variant.value, variant.watch_time_share ?? null)
       .run();
   }
 
-  const test = await c.env.DB.prepare('SELECT * FROM tests WHERE id = ?').bind(testId).first();
+  const test = await c.env.DB.prepare('SELECT * FROM tests WHERE id = ? AND user_id = ?')
+    .bind(testId, userId)
+    .first();
   const { results: savedVariants } = await c.env.DB.prepare(
-    'SELECT * FROM test_variants WHERE test_id = ? ORDER BY created_at'
+    'SELECT * FROM test_variants WHERE test_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(testId)
+    .bind(testId, userId)
     .all();
   return c.json({ ...test, variants: savedVariants }, 201);
 });
 
 app.put('/api/tests/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const existing = await c.env.DB.prepare('SELECT id, test_type FROM tests WHERE id = ?')
-    .bind(id)
+  const existing = await c.env.DB.prepare('SELECT id, test_type FROM tests WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
     .first<{ id: number; test_type: string }>();
   if (!existing) {
     return c.json({ error: 'not found' }, 404);
@@ -275,35 +330,38 @@ app.put('/api/tests/:id', async (c) => {
          start_date = COALESCE(?, start_date),
          end_date = COALESCE(?, end_date),
          notes = COALESCE(?, notes)
-     WHERE id = ?`
+     WHERE id = ? AND user_id = ?`
   )
-    .bind(status ?? null, start_date ?? null, end_date ?? null, notes ?? null, id)
+    .bind(status ?? null, start_date ?? null, end_date ?? null, notes ?? null, id, userId)
     .run();
 
   // Variants are always replaced wholesale rather than diffed, since edits
   // come from the UI as a full variant list (add/remove/edit all collapse
   // into one submit).
-  await c.env.DB.prepare('DELETE FROM test_variants WHERE test_id = ?').bind(id).run();
+  await c.env.DB.prepare('DELETE FROM test_variants WHERE test_id = ? AND user_id = ?').bind(id, userId).run();
   for (const variant of variants) {
     await c.env.DB.prepare(
-      'INSERT INTO test_variants (test_id, value, watch_time_share) VALUES (?, ?, ?)'
+      'INSERT INTO test_variants (user_id, test_id, value, watch_time_share) VALUES (?, ?, ?, ?)'
     )
-      .bind(id, variant.value, variant.watch_time_share ?? null)
+      .bind(userId, id, variant.value, variant.watch_time_share ?? null)
       .run();
   }
 
-  const test = await c.env.DB.prepare('SELECT * FROM tests WHERE id = ?').bind(id).first();
+  const test = await c.env.DB.prepare('SELECT * FROM tests WHERE id = ? AND user_id = ?').bind(id, userId).first();
   const { results: savedVariants } = await c.env.DB.prepare(
-    'SELECT * FROM test_variants WHERE test_id = ? ORDER BY created_at'
+    'SELECT * FROM test_variants WHERE test_id = ? AND user_id = ? ORDER BY created_at'
   )
-    .bind(id)
+    .bind(id, userId)
     .all();
   return c.json({ ...test, variants: savedVariants });
 });
 
 app.delete('/api/tests/:id', async (c) => {
+  const { userId } = c.var.tenant;
   const id = c.req.param('id');
-  const { meta } = await c.env.DB.prepare('DELETE FROM tests WHERE id = ?').bind(id).run();
+  const { meta } = await c.env.DB.prepare('DELETE FROM tests WHERE id = ? AND user_id = ?')
+    .bind(id, userId)
+    .run();
   if (meta.changes === 0) {
     return c.json({ error: 'not found' }, 404);
   }
@@ -312,11 +370,7 @@ app.delete('/api/tests/:id', async (c) => {
 
 app.post('/api/sync/youtube', async (c) => {
   try {
-    const result = await syncYouTubeUploads(
-      c.env.DB,
-      c.env.YOUTUBE_API_KEY,
-      c.env.YOUTUBE_UPLOADS_PLAYLIST_ID
-    );
+    const result = await syncYouTubeUploads(c.env.DB, c.env.YOUTUBE_API_KEY, c.var.tenant);
     return c.json(result);
   } catch (err) {
     return c.json({ error: err instanceof Error ? err.message : 'sync failed' }, 502);
@@ -330,6 +384,8 @@ export { app };
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledEvent, env: Bindings, _ctx: ExecutionContext) {
-    await syncYouTubeUploads(env.DB, env.YOUTUBE_API_KEY, env.YOUTUBE_UPLOADS_PLAYLIST_ID);
+    for (const tenant of listTenants(env)) {
+      await syncYouTubeUploads(env.DB, env.YOUTUBE_API_KEY, tenant);
+    }
   },
 };
