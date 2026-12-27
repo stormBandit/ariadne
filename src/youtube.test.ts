@@ -1,42 +1,8 @@
 import { env, fetchMock } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from './index';
+import { applySchema } from './test-schema';
 import { fetchRecentUploads, syncYouTubeUploads } from './youtube';
-
-const SCHEMA = `
-CREATE TABLE youtube_videos (
-  video_id      TEXT PRIMARY KEY,
-  title         TEXT NOT NULL,
-  source_url    TEXT,
-  publish_date  TEXT,
-  status        TEXT DEFAULT 'draft',
-  video_type    TEXT NOT NULL DEFAULT 'video',
-  thumbnail_url TEXT,
-  created_at    TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE content_changelog (
-  id                        INTEGER PRIMARY KEY AUTOINCREMENT,
-  video_id                  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  user_id                   TEXT NOT NULL DEFAULT 'dalton',
-  changed_at                TEXT NOT NULL,
-  change_type               TEXT NOT NULL CHECK (change_type IN ('title', 'thumbnail')),
-  old_value                 TEXT,
-  new_value                 TEXT,
-  ctr_before                REAL,
-  impressions_before        INTEGER,
-  avg_view_duration_before  INTEGER,
-  ctr_after                 REAL,
-  impressions_after         INTEGER,
-  avg_view_duration_after   INTEGER,
-  created_at                TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE video_thumbnails (
-  video_id    TEXT PRIMARY KEY REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  image_hash  TEXT NOT NULL,
-  snapshot    TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
-);
-`;
 
 // Lets a test attach title/thumbnail data to the shared, persistent
 // mockVideoStatuses handler for specific video IDs — this is how tests
@@ -74,9 +40,7 @@ async function seedThumbnail(videoId: string, body: string) {
 }
 
 beforeAll(async () => {
-  for (const statement of SCHEMA.trim().split(';').map((s) => s.trim()).filter(Boolean)) {
-    await env.DB.prepare(statement).run();
-  }
+  await applySchema(env.DB);
   fetchMock.activate();
   fetchMock.disableNetConnect();
   // Persistent mocks for the /shorts/ redirect check and the videos.list status

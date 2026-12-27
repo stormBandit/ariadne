@@ -1,79 +1,10 @@
 import { env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from './index';
-
-const SCHEMA = `
-CREATE TABLE youtube_videos (
-  video_id    TEXT PRIMARY KEY,
-  title       TEXT NOT NULL,
-  source_url  TEXT,
-  publish_date TEXT,
-  status      TEXT DEFAULT 'draft',
-  video_type  TEXT NOT NULL DEFAULT 'video',
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE links (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  type        TEXT NOT NULL,
-  label       TEXT,
-  url         TEXT NOT NULL,
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE messages (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id    TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  platform      TEXT,
-  trigger_word  TEXT,
-  message_body  TEXT NOT NULL,
-  created_at    TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE keywords (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id     TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  keyword        TEXT NOT NULL,
-  weighted_score INTEGER,
-  search_volume  TEXT CHECK (search_volume IS NULL OR search_volume IN ('Poor', 'Fair', 'Good', 'Great', 'Excellent')),
-  created_at     TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE tests (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  test_type   TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'inconclusive',
-  start_date  TEXT,
-  end_date    TEXT,
-  notes       TEXT,
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE test_variants (
-  id                INTEGER PRIMARY KEY AUTOINCREMENT,
-  test_id           INTEGER REFERENCES tests(id) ON DELETE CASCADE,
-  value             TEXT NOT NULL,
-  watch_time_share  REAL,
-  created_at        TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE content_changelog (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  video_id     TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  changed_at   TEXT NOT NULL,
-  change_type  TEXT NOT NULL CHECK (change_type IN ('title', 'thumbnail')),
-  old_value    TEXT,
-  new_value    TEXT,
-  created_at   TEXT DEFAULT CURRENT_TIMESTAMP
-);
-`;
+import { applySchema } from './test-schema';
 
 beforeAll(async () => {
-  const statements = SCHEMA.split(';').map((s) => s.trim()).filter(Boolean);
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
+  await applySchema(env.DB);
 });
 
 beforeEach(async () => {
