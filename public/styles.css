@@ -760,6 +760,18 @@ button:disabled { opacity: 0.35; cursor: default; }
 }
 .plan-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .plan-moves { display: flex; flex-direction: column; gap: 4px; }
+.drag-handle {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  color: var(--text-dim);
+  font-size: 18px;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
 .plan-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .plan-meta {
   display: flex;
@@ -776,4 +788,25 @@ button:disabled { opacity: 0.35; cursor: default; }
 @media (max-width: 768px) {
   .plan-row { flex-wrap: wrap; }
   .plan-actions { flex-basis: 100%; justify-content: flex-start; }
+}
+
+/* A planner row or card opens its plan (plan.html). */
+.plan-row, .now-card { cursor: pointer; }
+.row-title a { color: inherit; text-decoration: none; }
+.row-title a:hover { text-decoration: underline; }
+
+/* Account page: overrides .content-table's dashboard column widths. */
+.analytics-table th:nth-child(n+2),
+.analytics-table td:nth-child(n+2) { min-width: 0; white-space: nowrap; }
+.analytics-table th:first-child,
+.analytics-table td:first-child { min-width: 180px; }
+/* The button styles set display, which would otherwise override `hidden`. */
+a.button[hidden], button[hidden] { display: none; }
+
+/* Keeps the nav on one line on a phone now that it has more links. */
+.nav-link { white-space: nowrap; }
+@media (max-width: 768px) {
+  .app-nav { padding: 12px; gap: 8px; }
+  .nav-links { flex-wrap: wrap; gap: 0; }
+  .nav-link { padding: 6px; }
 }

@@ -1,0 +1,23 @@
+/* Publish tab. Prefix class names with pb- */
+.pb-section { border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+.pb-section h2 { margin: 0 0 10px; font-size: 16px; }
+.pb-section p { margin: 0 0 10px; font-size: 14px; overflow-wrap: anywhere; }
+.pb-hint { color: var(--text-dim); }
+.pb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pb-picker { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.pb-picker input, .pb-picker select { width: 100%; min-width: 0; color-scheme: dark; }
+.pb-picker button { align-self: flex-start; }
+.pb-video { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
+.pb-video > div { flex: 1; min-width: 180px; }
+.pb-thumb { width: 160px; max-width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block; background: var(--border); }
+.pb-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 14px; margin: 0; font-size: 14px; }
+.pb-facts dt { color: var(--text-dim); }
+.pb-facts dd { margin: 0; overflow-wrap: anywhere; }
+.pb-facts input { color-scheme: dark; }
+.pb-list { margin: 0 0 10px; padding-left: 18px; font-size: 14px; overflow-wrap: anywhere; }
+
+@media (max-width: 768px) {
+  .pb-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .pb-facts dd { margin-bottom: 8px; }
+  .pb-picker input, .pb-picker select, .pb-facts input { font-size: 16px; }
+}

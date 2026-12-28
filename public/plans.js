@@ -101,6 +101,25 @@ async function initPlans() {
     return el;
   }
 
+  const planUrl = (plan) => `/plan?id=${encodeURIComponent(plan.id)}`;
+
+  // The title is a real link, for keyboards and opening in a new tab.
+  function titleDiv(plan) {
+    const el = textDiv('row-title', '');
+    const link = document.createElement('a');
+    link.href = planUrl(plan);
+    link.textContent = plan.working_title;
+    el.appendChild(link);
+    return el;
+  }
+
+  // A click anywhere else on a row or card opens the plan too.
+  function openOnClick(element, plan) {
+    element.addEventListener('click', (e) => {
+      if (!e.target.closest('a, button, select, .drag-handle')) location.href = planUrl(plan);
+    });
+  }
+
   function dateLine(plan) {
     if (plan.status === 'live' && plan.actual_live_date) return `Live ${formatDate(plan.actual_live_date)}`;
     if (plan.target_post_date) return `Target ${formatDate(plan.target_post_date)}`;
@@ -111,9 +130,15 @@ async function initPlans() {
   function buildRow(plan, neighbours) {
     const row = document.createElement('div');
     row.className = 'plan-row';
+    row.dataset.id = plan.id;
 
     if (neighbours) {
       const [previous, next] = neighbours;
+      // For pointer and touch. Keyboards use the arrow buttons.
+      const handle = textDiv('drag-handle', '⠿');
+      handle.title = 'Drag to reorder';
+      handle.setAttribute('aria-hidden', 'true');
+      row.appendChild(handle);
       const moves = document.createElement('div');
       moves.className = 'plan-moves';
       const up = button(
@@ -136,7 +161,7 @@ async function initPlans() {
 
     const main = document.createElement('div');
     main.className = 'plan-main';
-    main.appendChild(textDiv('row-title', plan.working_title));
+    main.appendChild(titleDiv(plan));
     const meta = document.createElement('div');
     meta.className = 'plan-meta';
     meta.appendChild(statusBadge(plan.status));
@@ -170,6 +195,7 @@ async function initPlans() {
       })
     );
     row.appendChild(actions);
+    openOnClick(row, plan);
     return row;
   }
 
@@ -181,9 +207,10 @@ async function initPlans() {
       const card = document.createElement('div');
       card.className = 'now-card';
       card.appendChild(statusBadge(plan.status));
-      card.appendChild(textDiv('row-title', plan.working_title));
+      card.appendChild(titleDiv(plan));
       const date = dateLine(plan);
       if (date) card.appendChild(textDiv('row-date', date));
+      openOnClick(card, plan);
       strip.appendChild(card);
     }
   }
@@ -218,12 +245,30 @@ async function initPlans() {
     const archivedOnly = statusFilter === 'archived';
     qs('pipeline-heading').textContent = archivedOnly ? 'Archived' : 'Pipeline';
     fill('pipeline', pipeline, !archivedOnly);
+    pipelineSort.option('disabled', archivedOnly);
     fill('published', published, false);
 
     const empty = qs('plans-empty');
     empty.style.display = shown.length ? 'none' : '';
     empty.textContent = plans.length ? 'No plans match your filters.' : 'No plans yet. Use Create Plan to start one.';
   }
+
+  // Drag-and-drop on the pipeline, saved the same way as the arrow buttons:
+  // relative to the neighbour it was dropped next to.
+  const pipelineSort = Sortable.create(qs('pipeline-list'), {
+    handle: '.drag-handle',
+    animation: 150,
+    delay: 150,
+    delayOnTouchOnly: true,
+    forceFallback: true, // the same drag behaviour in every browser
+    onEnd: async ({ item, oldIndex, newIndex }) => {
+      if (oldIndex === newIndex) return;
+      const next = item.nextElementSibling;
+      const body = next ? { before_id: next.dataset.id } : { after_id: item.previousElementSibling.dataset.id };
+      // If nothing was saved, redraw so the screen doesn't show the new order.
+      if (!(await run(() => send(`/api/plans/${item.dataset.id}/move`, 'POST', body)))) render();
+    },
+  });
 
   const filters = qs('status-filters');
   for (const value of ['active', ...PLAN_STATUS_LIST]) {

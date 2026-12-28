@@ -129,7 +129,11 @@ async function initDashboard() {
     const parts = [];
     if (result.inserted > 0) parts.push(`${result.inserted} new video${result.inserted === 1 ? '' : 's'} added`);
     if (result.reclassified > 0) parts.push(`${result.reclassified} reclassified`);
-    syncStatus.textContent = parts.length > 0 ? parts.join(', ') + '.' : 'No new videos.';
+    let message = parts.length > 0 ? parts.join(', ') + '.' : 'No new videos.';
+    if (result.checked < result.totalVideos) {
+      message += ` Checked ${result.checked} of ${result.totalVideos} videos for changes; click Sync again to check more.`;
+    }
+    syncStatus.textContent = message;
     items = await api('/api/content');
     render();
   });

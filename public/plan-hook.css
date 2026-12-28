@@ -1,0 +1,20 @@
+/* Hook tab. Prefix class names with hk- */
+.hk-intro { margin: 0 0 12px; font-size: 13px; color: var(--text-dim); }
+.hk-beats { list-style: none; margin: 0; padding: 0; }
+.hk-beat {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.hk-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.hk-number { margin: 0; font-size: 14px; }
+.hk-actions { display: flex; gap: 6px; }
+
+@media (max-width: 768px) {
+  .hk-actions button { min-width: 40px; min-height: 40px; }
+  .hk-beats ~ button { min-height: 40px; }
+}

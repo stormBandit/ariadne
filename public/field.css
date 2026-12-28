@@ -1,0 +1,58 @@
+/* Field view (?view=field). Prefix class names with fd- */
+[data-tab-panel="field"] { padding-bottom: 84px; }
+.fd-section { margin-bottom: 28px; overflow-wrap: anywhere; }
+.fd-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0 0 10px; font-size: 19px; }
+.fd-time { font-size: 14px; font-weight: 400; color: var(--text-dim); }
+.fd-group { margin: 14px 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-dim); }
+
+/* The whole row is the label, so anywhere on it ticks the box. */
+.fd-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+.fd-must { border-left: 4px solid var(--scheduled); }
+.fd-box { flex: none; width: 28px; height: 28px; margin: 0; accent-color: var(--live); color-scheme: dark; }
+.fd-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.fd-text { font-size: 16px; line-height: 1.4; white-space: pre-wrap; }
+.fd-note { font-size: 14px; color: var(--text-dim); white-space: pre-wrap; }
+.fd-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--scheduled); }
+.fd-box:checked + .fd-body { opacity: 0.5; }
+.fd-box:checked + .fd-body .fd-text { text-decoration: line-through; }
+.fd-empty { margin: 0; font-size: 14px; color: var(--text-dim); }
+.fd-transition { margin: 12px 0 0; padding: 10px 14px; border: 1px dashed var(--border); border-radius: 10px; white-space: pre-wrap; font-size: 15px; }
+
+.fd-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+}
+.fd-state { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.fd-count { flex: none; font-size: 13px; color: var(--text-dim); }
+.fd-action { flex: none; min-height: 44px; }
+
+/* Larger targets for the header's controls while this view is open. */
+body:has([data-tab-panel="field"]:not([hidden])) :is(#view-link, .plan-conflict button, .back-link) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}

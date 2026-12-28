@@ -233,7 +233,7 @@ function buildTestTooltipBody(el, content, type, typeLabel, label) {
   for (const v of test.variants || []) {
     const row = document.createElement('div');
     row.className = 'test-tooltip-variant';
-    if (type === 'thumbnail') {
+    if (type === 'thumbnail' && isImageValue(v.value)) {
       const img = document.createElement('img');
       img.src = v.value;
       img.alt = '';
@@ -366,6 +366,12 @@ function compressImageToDataUrl(file, maxWidth = 640, maxHeight = 360, quality =
   });
 }
 
+// A thumbnail variant is an image (data URL or link) or, for results logged on
+// the test log page, a short description of the image.
+function isImageValue(value) {
+  return /^(data:image\/|https?:\/\/)/i.test(value || '');
+}
+
 function addVariantRow(container, placeholder, inputType = 'text', initial = null) {
   const row = document.createElement('div');
   row.className = 'variant-row';
@@ -387,7 +393,11 @@ function addVariantRow(container, placeholder, inputType = 'text', initial = nul
     placeholderText.textContent = 'Click here, then paste (⌘V) an image';
 
     function showValue(dataUrl) {
-      if (dataUrl) {
+      if (dataUrl && !isImageValue(dataUrl)) {
+        preview.style.display = 'none';
+        placeholderText.textContent = dataUrl;
+        placeholderText.style.display = '';
+      } else if (dataUrl) {
         preview.src = dataUrl;
         preview.style.display = '';
         placeholderText.style.display = 'none';
@@ -511,3 +521,22 @@ function infoTip(text) {
     '<text x="7" y="11" text-anchor="middle" font-size="9" fill="currentColor">i</text></svg>';
   return wrap;
 }
+
+// With sign-in switched on, every page gets an Account link in the nav. With it
+// off (the default) nothing is added.
+(async function addAccountLink() {
+  const nav = document.querySelector('.nav-links');
+  if (!nav) return;
+  try {
+    const status = await api('/auth/status');
+    if (!status.signedIn) return;
+    const link = document.createElement('a');
+    link.className = 'nav-link';
+    if (window.location.pathname === '/account') link.classList.add('active');
+    link.href = '/account';
+    link.textContent = 'Account';
+    nav.appendChild(link);
+  } catch {
+    // The page works without the link.
+  }
+})();

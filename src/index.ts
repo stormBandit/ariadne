@@ -1,19 +1,34 @@
 import { Hono } from 'hono';
+import { account, ANALYTICS_CRON, runScheduledAnalytics } from './analytics';
+import { auth, isCrossSiteWrite } from './auth';
+import { connectivity, UpstreamUnreachableError } from './connectivity';
+import { planDoc } from './plan-doc';
+import { planFieldsheet } from './plan-fieldsheet';
+import { planLink } from './plan-link';
+import { planParts } from './plan-parts';
+import { ctrHealth } from './ctr-health';
 import { planner } from './planner';
-import { listTenants, resolveTenant, type Tenant } from './tenant';
+import { authEnabled, authProblems, listTenants, readSession, resolveTenant, type Tenant, type TenantEnv } from './tenant';
+import { testLog } from './testlog';
 import { syncYouTubeUploads } from './youtube';
 
-type Bindings = {
-  DB: D1Database;
+type Bindings = TenantEnv & {
   ASSETS: Fetcher;
   YOUTUBE_API_KEY: string;
-  YOUTUBE_UPLOADS_PLAYLIST_ID: string;
 };
 
 const app = new Hono<{ Bindings: Bindings; Variables: { tenant: Tenant } }>();
 
 app.use('/api/*', async (c, next) => {
-  c.set('tenant', resolveTenant(c.env));
+  const signInOn = authEnabled(c.env);
+  if (signInOn) {
+    c.header('Cache-Control', 'no-store');
+    if (authProblems(c.env).length > 0) return c.json({ error: 'sign-in is not fully configured' }, 503);
+    if (isCrossSiteWrite(c.req.raw)) return c.json({ error: 'cross-site request refused' }, 403);
+  }
+  const tenant = await resolveTenant(c.env, c.req.raw);
+  if (!tenant) return c.json({ error: 'sign in required' }, 401);
+  c.set('tenant', tenant);
   await next();
 });
 
@@ -370,25 +385,77 @@ app.delete('/api/tests/:id', async (c) => {
 });
 
 app.post('/api/sync/youtube', async (c) => {
+  if (!c.var.tenant.uploadsPlaylistId) {
+    return c.json({ error: 'Connect your YouTube channel first.' }, 409);
+  }
   try {
     const result = await syncYouTubeUploads(c.env.DB, c.env.YOUTUBE_API_KEY, c.var.tenant);
     return c.json(result);
   } catch (err) {
+    if (err instanceof UpstreamUnreachableError) {
+      return c.json({ error: err.message, code: 'offline' }, 503);
+    }
     return c.json({ error: err instanceof Error ? err.message : 'sync failed' }, 502);
   }
 });
 
 app.route('/api/plans', planner);
+app.route('/api/connectivity', connectivity);
+app.route('/api/test-log', testLog);
+app.route('/api/plans', planDoc);
+app.route('/api/plans', planParts);
+app.route('/api/plans', planFieldsheet);
+app.route('/api/plans', planLink);
+app.route('/api/account', account);
+app.route('/api/ctr-health', ctrHealth);
+app.route('/auth', auth);
 
-app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+// With sign-in on, pages (not scripts or styles, which hold no data) need a
+// session, and a channel still being backfilled shows its progress first.
+app.get('*', async (c) => {
+  if (!authEnabled(c.env)) return c.env.ASSETS.fetch(c.req.raw);
+  const { pathname, searchParams } = new URL(c.req.url);
+  const isPage = pathname.endsWith('.html') || !pathname.split('/').pop()!.includes('.');
+  if (!isPage) return c.env.ASSETS.fetch(c.req.raw);
+
+  if (pathname !== '/login' && pathname !== '/login.html') {
+    const session = authProblems(c.env).length === 0 ? await readSession(c.env, c.req.raw) : null;
+    if (!session) return c.redirect('/login', 302);
+    if (pathname === '/' && !searchParams.has('skip')) {
+      const pending = await c.env.DB.prepare(
+        `SELECT 1 FROM youtube_connections WHERE user_id = ? AND backfill_done = 0 AND status = 'active'`
+      )
+        .bind(session.userId)
+        .first();
+      if (pending) return c.redirect('/account', 302);
+    }
+  }
+  const asset = await c.env.ASSETS.fetch(c.req.raw);
+  const page = new Response(asset.body, asset);
+  page.headers.set('X-Frame-Options', 'DENY');
+  page.headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+  page.headers.set('Cache-Control', 'no-store');
+  return page;
+});
 
 export { app };
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event: ScheduledEvent, env: Bindings, _ctx: ExecutionContext) {
-    for (const tenant of listTenants(env)) {
-      await syncYouTubeUploads(env.DB, env.YOUTUBE_API_KEY, tenant);
+  async scheduled(event: ScheduledEvent, env: Bindings, _ctx: ExecutionContext) {
+    if (event.cron === ANALYTICS_CRON) {
+      await runScheduledAnalytics(env);
+      return;
     }
+    // One tenant's failure must not stop the others, but should still surface.
+    const failures: unknown[] = [];
+    for (const tenant of await listTenants(env)) {
+      try {
+        await syncYouTubeUploads(env.DB, env.YOUTUBE_API_KEY, tenant);
+      } catch (err) {
+        failures.push(err);
+      }
+    }
+    if (failures.length > 0) throw failures[0];
   },
 };

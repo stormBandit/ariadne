@@ -5,6 +5,13 @@ import { applySchema } from './test-schema';
 
 // Children before parents, so clearing them in order satisfies foreign keys.
 const TABLES = [
+  'users',
+  'sessions',
+  'youtube_connections',
+  'analytics_snapshots',
+  'channel_snapshots',
+  'reach_daily',
+  'reach_reports',
   'plan_title_variants',
   'plan_keywords',
   'plan_thumbnail_concepts',
@@ -12,6 +19,8 @@ const TABLES = [
   'videos',
   'content_changelog',
   'video_thumbnails',
+  'video_sync_checks',
+  'ctr_dismissed',
   'test_variants',
   'tests',
   'keywords',
@@ -19,6 +28,8 @@ const TABLES = [
   'links',
   'youtube_videos',
 ];
+
+const EMPTY_DOC = { schema: 1, hook_beats: [], sections: [], prepublish: [] };
 
 beforeAll(async () => {
   await applySchema(env.DB);
@@ -64,12 +75,41 @@ async function seed(videoId: string, userId: string) {
   )
     .bind(userId, videoId)
     .run();
+  await seedSignIn(videoId, userId);
+  await env.DB.prepare('INSERT INTO ctr_dismissed (user_id, video_id) VALUES (?, ?)').bind(userId, videoId).run();
   const planId = await seedPlan(userId);
   return { ...ids, planId };
 }
 
-// A plan with a row in each of its child tables. Only the plan itself has a
-// write endpoint so far.
+// The C2 tables. Their endpoints are covered in analytics.test.ts.
+async function seedSignIn(videoId: string, userId: string) {
+  const bind = (sql: string, ...values: string[]) => env.DB.prepare(sql).bind(...values);
+  await env.DB.batch([
+    bind(`INSERT INTO users (user_id, google_sub, email) VALUES (?, ?, 'a@example.com')`, userId, `sub-${userId}`),
+    bind(`INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, '2099-01-01')`, `h-${userId}`, userId),
+    bind(
+      `INSERT INTO youtube_connections
+         (user_id, channel_id, channel_title, uploads_playlist_id, refresh_token, connected_at)
+       VALUES (?, 'UC', 'Sample', 'UU', 'sealed', '2026-01-01')`,
+      userId
+    ),
+    bind(
+      `INSERT INTO analytics_snapshots (user_id, video_id, snapshotted_at, period_start, period_end)
+       VALUES (?, ?, '2026-01-01', '2026-01-01', '2026-01-28')`,
+      userId,
+      videoId
+    ),
+    bind(
+      `INSERT INTO channel_snapshots (user_id, snapshotted_at, period_start, period_end)
+       VALUES (?, '2026-01-01', '2026-01-01', '2026-01-28')`,
+      userId
+    ),
+    bind(`INSERT INTO reach_daily (user_id, date, video_id, impressions, clicks) VALUES (?, '2026-01-01', ?, 1, 0)`, userId, videoId),
+    bind(`INSERT INTO reach_reports (user_id, report_id, report_date, create_time) VALUES (?, 'r', '2026-01-01', 'x')`, userId),
+  ]);
+}
+
+// A plan with a row in each of its child tables.
 async function seedPlan(userId: string) {
   const res = await call('POST', '/api/plans', { working_title: `Plan of ${userId}` }, userId);
   expect(res.status).toBe(201);
@@ -111,7 +151,7 @@ describe('tenant isolation', () => {
   it('stamps every row with its owner', async () => {
     await seed('theirs', 'other');
     const rows = await dump();
-    for (const table of TABLES.filter((t) => t !== 'video_thumbnails')) {
+    for (const table of TABLES.filter((t) => t !== 'video_thumbnails' && t !== 'video_sync_checks')) {
       expect(rows[table].length, table).toBeGreaterThan(0);
       for (const row of rows[table] as Array<{ user_id: string }>) expect(row.user_id, table).toBe('other');
     }
@@ -150,6 +190,8 @@ describe('tenant isolation', () => {
       ['DELETE', `/api/keywords/${ids.keyword}`],
       ['PUT', `/api/tests/${ids.test}`, { variants }],
       ['DELETE', `/api/tests/${ids.test}`],
+      ['PUT', '/api/ctr-health/dismissed/mine'],
+      ['DELETE', '/api/ctr-health/dismissed/mine'],
     ];
     for (const [method, path, body] of attempts) {
       const res = await call(method, path, body, 'other');
@@ -179,6 +221,13 @@ describe('tenant isolation', () => {
   it('404s every plan endpoint against another tenant and leaves their data untouched', async () => {
     const mine = await seedPlan('dalton');
     const theirs = await seedPlan('other');
+    const partId = async (table: string) =>
+      (await env.DB.prepare(`SELECT id FROM ${table} WHERE user_id = 'dalton'`).first<number>('id'))!;
+    const parts = {
+      titles: await partId('plan_title_variants'),
+      keywords: await partId('plan_keywords'),
+      thumbnails: await partId('plan_thumbnail_concepts'),
+    };
     const before = await dump();
 
     const attempts: Array<[string, string, unknown?]> = [
@@ -190,7 +239,20 @@ describe('tenant isolation', () => {
       ['POST', `/api/plans/${theirs}/move`, { after_id: mine }],
       ['POST', `/api/plans/${mine}/duplicate`],
       ['POST', '/api/plans', { working_title: 'Borrowed', template_id: 'tpl-dalton' }],
+      ['PUT', `/api/plans/${mine}/doc`, { base_version: 1, doc: EMPTY_DOC }],
+      ['PATCH', `/api/plans/${mine}/checks`, [{ id: 'x', checked: true }]],
+      ['POST', `/api/plans/${mine}/titles`, { text: 'hijack' }],
+      ['POST', `/api/plans/${mine}/keywords`, { keyword: 'hijack' }],
+      ['POST', `/api/plans/${mine}/thumbnails`, { overlay_text: 'hijack' }],
+      ['GET', `/api/plans/${mine}/thumbnails/${parts.thumbnails}/image`],
     ];
+    // Another tenant's row, addressed through their plan or through your own.
+    for (const [kind, partId] of Object.entries(parts)) {
+      for (const planId of [mine, theirs]) {
+        attempts.push(['PUT', `/api/plans/${planId}/${kind}/${partId}`, { is_test_candidate: 1, keyword: 'hijack' }]);
+        attempts.push(['DELETE', `/api/plans/${planId}/${kind}/${partId}`]);
+      }
+    }
     for (const [method, path, body] of attempts) {
       const res = await call(method, path, body, 'other');
       expect(res.status, `${method} ${path}`).toBe(404);
