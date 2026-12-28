@@ -49,7 +49,10 @@ CREATE TABLE tests (
   start_date  TEXT,
   end_date    TEXT,
   notes       TEXT,
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
+  created_at  TEXT DEFAULT CURRENT_TIMESTAMP,
+  -- Set by the test log (src/testlog.ts); NULL on tests logged from a video page.
+  source        TEXT, -- 'youtube', 'thumbnailtest', 'tubebuddy', 'vidiq', 'other'
+  winner_traits TEXT  -- comma-separated tags for why the winner won
 );
 
 CREATE TABLE test_variants (

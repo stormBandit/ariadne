@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ariadne — test log</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/test-log.css" />
+</head>
+<body>
+  <nav class="app-nav">
+    <a class="nav-brand" href="/">Ariadne</a>
+    <div class="nav-links">
+      <a class="nav-link" href="/">Videos</a>
+      <a class="nav-link" href="/plans">Planner</a>
+      <a class="nav-link active" href="/test-log">Test log</a>
+    </div>
+  </nav>
+
+  <div class="page">
+    <div id="page-error" class="error-text" role="alert"></div>
+
+    <section class="section">
+      <h2>What wins on my channel</h2>
+      <div id="summary"></div>
+    </section>
+
+    <section class="section">
+      <h2>Log a result</h2>
+      <form id="log-form" class="log-form">
+        <label>Video <select id="log-video" required></select></label>
+        <div class="log-pair">
+          <label>Type
+            <select id="log-type">
+              <option value="title">Title</option>
+              <option value="thumbnail">Thumbnail</option>
+            </select>
+          </label>
+          <label>Source <select id="log-source"></select></label>
+          <label>Ended <input type="date" id="log-date" /></label>
+          <label>Result
+            <select id="log-result">
+              <option value="">Highest score wins</option>
+              <option value="same">Performed same</option>
+              <option value="inconclusive">Inconclusive</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint">List the original first. Score is watch time share (YouTube) or whatever percentage your tool reports. For a thumbnail, paste an image link or describe it.</p>
+        <div id="log-options"></div>
+        <button type="button" id="add-option" class="secondary small">+ Add option</button>
+        <label>Why did the winner win? (optional, separate with commas)
+          <input type="text" id="log-traits" placeholder="close-up face, big text" />
+        </label>
+        <div id="log-error" class="error-text" role="alert"></div>
+        <div id="log-status" class="hint" role="status"></div>
+        <button type="submit">Save result</button>
+      </form>
+    </section>
+
+    <details class="section" id="bulk">
+      <summary>Bulk paste</summary>
+      <p class="hint">One test per line, comma separated or copied straight from a spreadsheet:<br />
+        <code>video, type, source, end date, result, traits, option 1, score 1, option 2, score 2, …</code><br />
+        <strong>video</strong> is an ID, a YouTube link or the exact title. Put quotes around anything containing a comma. Leave source blank for YouTube, date blank for today, result blank for "highest score wins". Separate traits with semicolons.</p>
+      <textarea id="bulk-text" rows="6" aria-label="Rows to import" placeholder='dQw4w9WgXcQ,title,youtube,2026-03-01,,,"Old title",41,"New title",59'></textarea>
+      <div class="bulk-actions">
+        <button type="button" id="bulk-check" class="secondary">Check</button>
+        <button type="button" id="bulk-import" disabled>Import</button>
+      </div>
+      <div id="bulk-error" class="error-text" role="alert"></div>
+      <ul id="bulk-preview" class="bulk-preview"></ul>
+    </details>
+
+    <section class="section">
+      <h2>Logged tests</h2>
+      <div id="log-list"></div>
+    </section>
+  </div>
+
+  <div id="confirm-modal" class="modal-overlay" style="display: none;">
+    <div class="modal">
+      <p id="confirm-modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-cancel" class="secondary">Cancel</button>
+        <button type="button" id="confirm-modal-confirm" class="danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/utils.js"></script>
+  <script src="/test-log.js"></script>
+  <script>initTestLog();</script>
+</body>
+</html>
