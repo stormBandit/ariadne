@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ariadne — plan</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/plan.css" />
+  <link rel="stylesheet" href="/plan-packaging.css" />
+  <link rel="stylesheet" href="/plan-hook.css" />
+  <link rel="stylesheet" href="/plan-walkthrough.css" />
+  <link rel="stylesheet" href="/plan-prepublish.css" />
+  <link rel="stylesheet" href="/plan-publish.css" />
+  <link rel="stylesheet" href="/field.css" />
+</head>
+<body>
+  <nav class="app-nav">
+    <a class="nav-brand" href="/">Ariadne</a>
+    <div class="nav-links">
+      <a class="nav-link" href="/">Videos</a>
+      <a class="nav-link active" href="/plans">Planner</a>
+    </div>
+  </nav>
+
+  <div class="page">
+    <a class="back-link" href="/plans">&larr; Back to planner</a>
+    <div id="plan-error" class="error-text" role="alert"></div>
+
+    <header id="plan-header" hidden>
+      <h1 id="plan-heading-title"></h1>
+      <div class="plan-header-meta">
+        <span id="plan-status"></span>
+        <span id="plan-save-state" class="save-state" role="status"></span>
+        <a id="view-link" class="button small secondary plan-view-link" href="#">Field view</a>
+      </div>
+      <div id="plan-conflict" class="plan-conflict" role="alert" hidden>
+        <p>This plan was changed somewhere else, such as another tab or your phone. Your latest edits to the plan
+          body are not saved. Loading that version discards them. Keeping yours replaces the other changes,
+          including ticks.</p>
+        <button type="button" id="conflict-theirs" class="small">Load the other version</button>
+        <button type="button" id="conflict-mine" class="small secondary">Keep my version</button>
+      </div>
+    </header>
+
+    <div id="plan-tabs" class="filters" hidden>
+      <button type="button" class="chip" data-tab="overview">Overview</button>
+      <button type="button" class="chip" data-tab="packaging">Packaging</button>
+      <button type="button" class="chip" data-tab="hook">Hook</button>
+      <button type="button" class="chip" data-tab="walkthrough">Walkthrough</button>
+      <button type="button" class="chip" data-tab="prepublish">Pre-publish</button>
+      <button type="button" class="chip" data-tab="publish">Publish</button>
+    </div>
+
+    <div data-tab-panel="overview" hidden></div>
+    <div data-tab-panel="packaging" hidden></div>
+    <div data-tab-panel="hook" hidden></div>
+    <div data-tab-panel="walkthrough" hidden></div>
+    <div data-tab-panel="prepublish" hidden></div>
+    <div data-tab-panel="publish" hidden></div>
+    <div data-tab-panel="field" hidden></div>
+  </div>
+
+  <div id="confirm-modal" class="modal-overlay" style="display: none;">
+    <div class="modal">
+      <p id="confirm-modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-cancel" class="secondary">Cancel</button>
+        <button type="button" id="confirm-modal-confirm" class="danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/utils.js"></script>
+  <script src="/plan.js"></script>
+  <script src="/plan-packaging.js"></script>
+  <script src="/plan-hook.js"></script>
+  <script src="/plan-walkthrough.js"></script>
+  <script src="/plan-prepublish.js"></script>
+  <script src="/plan-publish.js"></script>
+  <script src="/field.js"></script>
+  <script>initPlan();</script>
+</body>
+</html>

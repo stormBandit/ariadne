@@ -101,6 +101,25 @@ async function initPlans() {
     return el;
   }
 
+  const planUrl = (plan) => `/plan?id=${encodeURIComponent(plan.id)}`;
+
+  // The title is a real link, for keyboards and opening in a new tab.
+  function titleDiv(plan) {
+    const el = textDiv('row-title', '');
+    const link = document.createElement('a');
+    link.href = planUrl(plan);
+    link.textContent = plan.working_title;
+    el.appendChild(link);
+    return el;
+  }
+
+  // A click anywhere else on a row or card opens the plan too.
+  function openOnClick(element, plan) {
+    element.addEventListener('click', (e) => {
+      if (!e.target.closest('a, button, select')) location.href = planUrl(plan);
+    });
+  }
+
   function dateLine(plan) {
     if (plan.status === 'live' && plan.actual_live_date) return `Live ${formatDate(plan.actual_live_date)}`;
     if (plan.target_post_date) return `Target ${formatDate(plan.target_post_date)}`;
@@ -136,7 +155,7 @@ async function initPlans() {
 
     const main = document.createElement('div');
     main.className = 'plan-main';
-    main.appendChild(textDiv('row-title', plan.working_title));
+    main.appendChild(titleDiv(plan));
     const meta = document.createElement('div');
     meta.className = 'plan-meta';
     meta.appendChild(statusBadge(plan.status));
@@ -170,6 +189,7 @@ async function initPlans() {
       })
     );
     row.appendChild(actions);
+    openOnClick(row, plan);
     return row;
   }
 
@@ -181,9 +201,10 @@ async function initPlans() {
       const card = document.createElement('div');
       card.className = 'now-card';
       card.appendChild(statusBadge(plan.status));
-      card.appendChild(textDiv('row-title', plan.working_title));
+      card.appendChild(titleDiv(plan));
       const date = dateLine(plan);
       if (date) card.appendChild(textDiv('row-date', date));
+      openOnClick(card, plan);
       strip.appendChild(card);
     }
   }
