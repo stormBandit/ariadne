@@ -1,1 +1,33 @@
 /* Packaging tab. Prefix class names with pk- */
+.pk-hint { margin: 0 0 8px; font-size: 13px; color: var(--text-dim); }
+.pk-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 8px;
+}
+.pk-card > input { width: 100%; }
+.pk-flagged { border-color: var(--accent); }
+.pk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 8px; }
+.pk-actions button:last-child:not(:first-child) { margin-left: auto; }
+.pk-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; min-height: 28px; }
+.pk-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.pk-count { font-size: 12px; color: var(--text-dim); }
+.pk-count.pk-bad { color: #dc2626; }
+.pk-count.pk-good { color: var(--live); }
+.pk-warning { font-size: 13px; color: var(--scheduled); margin-top: 6px; }
+.pk-warning:empty { display: none; }
+.pk-add { display: flex; gap: 8px; margin-top: 8px; }
+.pk-add input { flex: 1; min-width: 0; }
+.pk-keyword { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 8px; }
+.pk-full { grid-column: 1 / -1; }
+.pk-thumb { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 12px; }
+.pk-image { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 6px; background: var(--border); }
+.pk-no-image { display: flex; align-items: center; justify-content: center; font-size: 13px; color: var(--text-dim); }
+
+@media (max-width: 768px) {
+  .pk-keyword { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pk-keyword .pk-grow { grid-column: 1 / -1; }
+  .pk-thumb { grid-template-columns: minmax(0, 1fr); }
+  .pk-card input[type='text'], .pk-add input { font-size: 16px; }
+}
