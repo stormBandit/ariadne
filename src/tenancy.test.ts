@@ -12,6 +12,7 @@ const TABLES = [
   'videos',
   'content_changelog',
   'video_thumbnails',
+  'video_sync_checks',
   'test_variants',
   'tests',
   'keywords',
@@ -111,7 +112,7 @@ describe('tenant isolation', () => {
   it('stamps every row with its owner', async () => {
     await seed('theirs', 'other');
     const rows = await dump();
-    for (const table of TABLES.filter((t) => t !== 'video_thumbnails')) {
+    for (const table of TABLES.filter((t) => t !== 'video_thumbnails' && t !== 'video_sync_checks')) {
       expect(rows[table].length, table).toBeGreaterThan(0);
       for (const row of rows[table] as Array<{ user_id: string }>) expect(row.user_id, table).toBe('other');
     }
