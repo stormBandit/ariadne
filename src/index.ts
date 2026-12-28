@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { account, ANALYTICS_CRON, runScheduledAnalytics } from './analytics';
 import { auth, isCrossSiteWrite } from './auth';
+import { ctrHealth } from './ctr-health';
 import { planner } from './planner';
 import { authEnabled, authProblems, listTenants, readSession, resolveTenant, type Tenant, type TenantEnv } from './tenant';
 import { syncYouTubeUploads } from './youtube';
@@ -391,6 +392,7 @@ app.post('/api/sync/youtube', async (c) => {
 
 app.route('/api/plans', planner);
 app.route('/api/account', account);
+app.route('/api/ctr-health', ctrHealth);
 app.route('/auth', auth);
 
 // With sign-in on, pages (not scripts or styles, which hold no data) need a
