@@ -59,7 +59,7 @@ interface VideoDetails {
 // redirects /shorts/ID to /watch?v=ID for regular videos, and keeps it on
 // /shorts/ID for Shorts. The redirect is read rather than followed, because a
 // followed hop would cost a second subrequest.
-async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
+export async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
   const res = await upstreamFetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'manual' });
   const location = res.headers.get('location');
   const isShort = !location || location.includes('/shorts/');

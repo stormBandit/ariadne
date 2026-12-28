@@ -5,6 +5,13 @@ import { applySchema } from './test-schema';
 
 // Children before parents, so clearing them in order satisfies foreign keys.
 const TABLES = [
+  'users',
+  'sessions',
+  'youtube_connections',
+  'analytics_snapshots',
+  'channel_snapshots',
+  'reach_daily',
+  'reach_reports',
   'plan_title_variants',
   'plan_keywords',
   'plan_thumbnail_concepts',
@@ -67,8 +74,37 @@ async function seed(videoId: string, userId: string) {
   )
     .bind(userId, videoId)
     .run();
+  await seedSignIn(videoId, userId);
   const planId = await seedPlan(userId);
   return { ...ids, planId };
+}
+
+// The C2 tables. Their endpoints are covered in analytics.test.ts.
+async function seedSignIn(videoId: string, userId: string) {
+  const bind = (sql: string, ...values: string[]) => env.DB.prepare(sql).bind(...values);
+  await env.DB.batch([
+    bind(`INSERT INTO users (user_id, google_sub, email) VALUES (?, ?, 'a@example.com')`, userId, `sub-${userId}`),
+    bind(`INSERT INTO sessions (id_hash, user_id, expires_at) VALUES (?, ?, '2099-01-01')`, `h-${userId}`, userId),
+    bind(
+      `INSERT INTO youtube_connections
+         (user_id, channel_id, channel_title, uploads_playlist_id, refresh_token, connected_at)
+       VALUES (?, 'UC', 'Sample', 'UU', 'sealed', '2026-01-01')`,
+      userId
+    ),
+    bind(
+      `INSERT INTO analytics_snapshots (user_id, video_id, snapshotted_at, period_start, period_end)
+       VALUES (?, ?, '2026-01-01', '2026-01-01', '2026-01-28')`,
+      userId,
+      videoId
+    ),
+    bind(
+      `INSERT INTO channel_snapshots (user_id, snapshotted_at, period_start, period_end)
+       VALUES (?, '2026-01-01', '2026-01-01', '2026-01-28')`,
+      userId
+    ),
+    bind(`INSERT INTO reach_daily (user_id, date, video_id, impressions, clicks) VALUES (?, '2026-01-01', ?, 1, 0)`, userId, videoId),
+    bind(`INSERT INTO reach_reports (user_id, report_id, report_date, create_time) VALUES (?, 'r', '2026-01-01', 'x')`, userId),
+  ]);
 }
 
 // A plan with a row in each of its child tables.

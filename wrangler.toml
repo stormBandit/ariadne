@@ -20,4 +20,6 @@ YOUTUBE_UPLOADS_PLAYLIST_ID = "UUOXxphnIyUjdosgso0phlOQ" # channel ID with UC->U
 # Daily 20:00 UTC = 12:00 PST (UTC-8); 1PM local during PDT, since Workers cron
 # does not observe DST. Daily because one run can only check a batch of videos
 # (see RECLASSIFY_BATCH_SIZE in src/youtube.ts): about 110 videos take 7 runs.
-crons = ["0 20 * * *"]
+# The second is the daily analytics pull (a no-op until sign-in is configured);
+# it runs as its own invocation so it has its own subrequest budget.
+crons = ["0 20 * * *", "0 9 * * *"]
