@@ -760,6 +760,18 @@ button:disabled { opacity: 0.35; cursor: default; }
 }
 .plan-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .plan-moves { display: flex; flex-direction: column; gap: 4px; }
+.drag-handle {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  color: var(--text-dim);
+  font-size: 18px;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
 .plan-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .plan-meta {
   display: flex;
