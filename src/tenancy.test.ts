@@ -20,6 +20,7 @@ const TABLES = [
   'content_changelog',
   'video_thumbnails',
   'video_sync_checks',
+  'ctr_dismissed',
   'test_variants',
   'tests',
   'keywords',
@@ -75,6 +76,7 @@ async function seed(videoId: string, userId: string) {
     .bind(userId, videoId)
     .run();
   await seedSignIn(videoId, userId);
+  await env.DB.prepare('INSERT INTO ctr_dismissed (user_id, video_id) VALUES (?, ?)').bind(userId, videoId).run();
   const planId = await seedPlan(userId);
   return { ...ids, planId };
 }
@@ -188,6 +190,8 @@ describe('tenant isolation', () => {
       ['DELETE', `/api/keywords/${ids.keyword}`],
       ['PUT', `/api/tests/${ids.test}`, { variants }],
       ['DELETE', `/api/tests/${ids.test}`],
+      ['PUT', '/api/ctr-health/dismissed/mine'],
+      ['DELETE', '/api/ctr-health/dismissed/mine'],
     ];
     for (const [method, path, body] of attempts) {
       const res = await call(method, path, body, 'other');

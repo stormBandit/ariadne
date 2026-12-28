@@ -6,6 +6,7 @@ import { planDoc } from './plan-doc';
 import { planFieldsheet } from './plan-fieldsheet';
 import { planLink } from './plan-link';
 import { planParts } from './plan-parts';
+import { ctrHealth } from './ctr-health';
 import { planner } from './planner';
 import { authEnabled, authProblems, listTenants, readSession, resolveTenant, type Tenant, type TenantEnv } from './tenant';
 import { testLog } from './testlog';
@@ -406,6 +407,7 @@ app.route('/api/plans', planParts);
 app.route('/api/plans', planFieldsheet);
 app.route('/api/plans', planLink);
 app.route('/api/account', account);
+app.route('/api/ctr-health', ctrHealth);
 app.route('/auth', auth);
 
 // With sign-in on, pages (not scripts or styles, which hold no data) need a
