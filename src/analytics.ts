@@ -156,7 +156,10 @@ export function parseReachCsv(csv: string): Array<[string, string, number, numbe
   const rows = lines
     .map((line) => line.split(','))
     .map((cells) => at.map((i) => cells[i] ?? ''))
-    .filter(([date, videoId]) => /^\d{8}$/.test(date) && videoId);
+    .filter(([date, videoId]) => /^\d{8}$/.test(date) && videoId)
+    // A blank CTR is missing data, not zero clicks: drop the row so its
+    // impressions don't pull the rate down.
+    .filter(([, , impressions, ctr]) => ctr !== '' || !(Number(impressions) > 0));
   // Google's docs call the CTR a "percentage" without giving its scale. A
   // value above 1 anywhere in the file means it is 0-100, not 0-1.
   const scale = rows.some((r) => Number(r[3]) > 1) ? 100 : 1;

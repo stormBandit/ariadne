@@ -310,6 +310,12 @@ describe('reach CSV', () => {
     expect(parseReachCsv(csv([['2026-01-02', 'a', 200, 5]]))).toEqual([['2026-01-02', 'a', 200, 10]]);
   });
 
+  it('treats a blank CTR as missing data, not zero clicks', () => {
+    expect(parseReachCsv(csv([['2026-01-02', 'a', 200, '' as unknown as number], ['2026-01-02', 'b', 100, 0]]))).toEqual([
+      ['2026-01-02', 'b', 100, 0],
+    ]);
+  });
+
   it('skips unusable lines and rejects a file without the columns', () => {
     const header = 'video_id,date,video_thumbnail_impressions,video_thumbnail_impressions_ctr';
     expect(parseReachCsv(`${header}\r\n,20260102,1,0\nb,bad,1,0\nc,20260102,,\nd`)).toEqual([
