@@ -1,3 +1,4 @@
+import { upstreamFetch } from './connectivity';
 import type { Tenant } from './tenant';
 
 export interface YouTubeVideo {
@@ -50,7 +51,7 @@ interface VideoDetails {
 // YouTube redirects /shorts/ID to /watch?v=ID for regular videos, and keeps
 // it on /shorts/ID for Shorts.
 async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
-  const res = await fetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'follow' });
+  const res = await upstreamFetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'follow' });
   const isShort = res.url.includes('/shorts/');
   return {
     sourceUrl: isShort ? `https://www.youtube.com/shorts/${videoId}` : `https://www.youtube.com/watch?v=${videoId}`,
@@ -72,7 +73,7 @@ async function fetchVideoDetails(apiKey: string, videoIds: string[]): Promise<Ma
     url.searchParams.set('id', batch.join(','));
     url.searchParams.set('key', apiKey);
 
-    const res = await fetch(url.toString());
+    const res = await upstreamFetch(url.toString());
     if (!res.ok) {
       const errorBody = await res.text().catch(() => '');
       throw new YouTubeApiError(`YouTube API request failed: ${res.status} ${errorBody}`.trim());
@@ -102,7 +103,7 @@ export async function fetchRecentUploads(
   url.searchParams.set('maxResults', String(maxResults));
   url.searchParams.set('key', apiKey);
 
-  const res = await fetch(url.toString());
+  const res = await upstreamFetch(url.toString());
   if (!res.ok) {
     const errorBody = await res.text().catch(() => '');
     console.error('YouTube API error response:', res.status, errorBody);

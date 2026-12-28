@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { connectivity, UpstreamUnreachableError } from './connectivity';
 import { planner } from './planner';
 import { listTenants, resolveTenant, type Tenant } from './tenant';
 import { syncYouTubeUploads } from './youtube';
@@ -374,11 +375,15 @@ app.post('/api/sync/youtube', async (c) => {
     const result = await syncYouTubeUploads(c.env.DB, c.env.YOUTUBE_API_KEY, c.var.tenant);
     return c.json(result);
   } catch (err) {
+    if (err instanceof UpstreamUnreachableError) {
+      return c.json({ error: err.message, code: 'offline' }, 503);
+    }
     return c.json({ error: err instanceof Error ? err.message : 'sync failed' }, 502);
   }
 });
 
 app.route('/api/plans', planner);
+app.route('/api/connectivity', connectivity);
 
 app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
