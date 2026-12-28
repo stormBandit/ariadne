@@ -1,1 +1,64 @@
 /* Walkthrough tab. Prefix class names with wt- */
+
+/* Stays in view while editing a long list. `top` is set to the nav's height. */
+.wt-budget {
+  position: sticky;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+}
+.wt-budget.over { border-color: #dc2626; color: #f87171; }
+.wt-note { font-size: 13px; color: var(--text-dim); }
+.wt-bar { flex-basis: 100%; height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.wt-fill { height: 100%; background: var(--accent); }
+.wt-budget.over .wt-fill { background: #dc2626; }
+
+.wt-tagged { font-size: 13px; color: var(--text-dim); margin-bottom: 14px; overflow-wrap: anywhere; }
+.wt-missing { color: var(--scheduled); }
+
+.wt-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+.wt-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wt-number { font-weight: 600; color: var(--text-dim); }
+.wt-head .wt-text { flex: 1; min-width: 160px; font-weight: 600; }
+.wt-time { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.wt-time .wt-text { width: 72px; }
+.wt-moves { display: flex; gap: 4px; margin-left: auto; }
+.wt-moves button, .wt-remove { min-width: 32px; min-height: 32px; }
+.wt-moves button:disabled { opacity: 0.35; cursor: default; }
+
+.wt-list h3 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+}
+.wt-list ul { list-style: none; margin: 0; padding: 0; }
+.wt-list > .wt-text { width: 100%; }
+.wt-text { font-family: inherit; min-width: 0; }
+textarea.wt-text { resize: none; overflow: hidden; line-height: 1.4; }
+
+.wt-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 8px; margin-bottom: 8px; }
+.wt-item > input[type="checkbox"] { width: 20px; height: 20px; margin: 8px 0 0; }
+.wt-item.done > .wt-text { text-decoration: line-through; color: var(--text-dim); }
+.wt-item.must > .wt-text { border-color: var(--scheduled); }
+.wt-extras { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 13px; }
+.wt-must { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
+.wt-item.must .wt-must { color: var(--scheduled); font-weight: 600; }
+.wt-role { font-size: 13px; padding: 4px 6px; color-scheme: dark; }
+.wt-add-section { width: 100%; }
+
+@media (max-width: 768px) {
+  .wt-head .wt-text { min-width: 0; flex-basis: calc(100% - 30px); }
+  /* 16px stops iOS zooming the page when a field is focused. */
+  .wt-text, .wt-role { font-size: 16px; }
+  .wt-time .wt-text { width: 84px; }
+}
