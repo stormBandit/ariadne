@@ -1,1 +1,58 @@
 /* Pre-publish tab. Prefix class names with pp- */
+.pp-flag {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 16px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.pp-note { display: block; font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+.pp-body > .pp-note { padding: 0 9px; margin-top: 0; }
+.pp-flag input, .pp-tick { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); }
+
+.pp-count { font-size: 13px; color: var(--text-dim); margin-bottom: 6px; }
+.pp-bar { height: 6px; border-radius: 999px; background: var(--border); overflow: hidden; margin-bottom: 12px; }
+.pp-bar div { height: 100%; background: var(--accent); }
+.pp-bar.complete div { background: var(--live); }
+
+.pp-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.pp-item { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pp-item .pp-tick { margin-top: 8px; }
+.pp-body { flex: 1; min-width: 0; }
+.pp-actions { display: flex; gap: 4px; margin-top: 5px; }
+
+/* The textarea and an invisible copy of its text share one grid cell, so the
+   box grows with its content at any width. */
+.pp-grow { display: grid; }
+.pp-grow::after { content: attr(data-value) ' '; visibility: hidden; white-space: pre-wrap; }
+.pp-grow::after, .pp-grow .pp-text {
+  grid-area: 1 / 1;
+  min-width: 0;
+  border: 1px solid transparent;
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.pp-grow .pp-text { background: transparent; resize: none; overflow: hidden; }
+.pp-grow .pp-text:hover, .pp-grow .pp-text:focus { border-color: var(--border); background: var(--surface); }
+.pp-done .pp-text { color: var(--text-dim); text-decoration: line-through; }
+.pp-required:not(.pp-done) .pp-note { color: var(--scheduled); }
+.pp-skipped .pp-text { color: var(--text-dim); }
+
+.pp-add { display: flex; gap: 8px; }
+.pp-add input { flex: 1; min-width: 0; }
+
+@media (max-width: 768px) {
+  .pp-item { flex-wrap: wrap; }
+  .pp-actions { flex-basis: 100%; justify-content: flex-end; margin-top: 0; }
+  .pp-actions button { min-width: 36px; min-height: 32px; }
+  /* 16px stops iOS zooming the page when a field is focused. */
+  .pp-grow::after, .pp-grow .pp-text, .pp-add input { font-size: 16px; }
+}
