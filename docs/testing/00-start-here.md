@@ -60,6 +60,6 @@ Each document's setup switches to that piece's own branch; on `integration/all` 
 2. #2, #3, #4, #5 and #12 sit on #1. #6 to #11, #13 and #14 sit on #5. #15 sits on #12.
 3. When a base branch is deleted after merging, GitHub re-points the PRs above it at `main`.
 4. Several of these PRs conflict with each other in `src/index.ts`, `src/youtube.ts`, the nav bar, `wrangler.toml` and
-   `src/tenancy.test.ts`. The last PR ("merge last") holds the resolved versions. The simplest path: merge #1, then
-   the last PR, which brings in everything it contains; GitHub then marks the others as merged. To leave a piece out
-   (for example the field sheet), tell Claude first so the combined branch can be rebuilt without it.
+   `src/tenancy.test.ts`. The last PR, #16, holds the resolved versions. The simplest path: merge #1 (deleting its
+   branch), check that #16 now targets `main`, merge #16, then close any of #2 to #15 still showing as open. To leave
+   a piece out (for example the field sheet), say so first so the combined branch can be rebuilt without it.
