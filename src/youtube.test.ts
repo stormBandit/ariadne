@@ -1,36 +1,11 @@
 import { env, fetchMock } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { app } from './index';
+import worker, { app } from './index';
+import { applySchema } from './test-schema';
 import { fetchRecentUploads, syncYouTubeUploads } from './youtube';
 
-const SCHEMA = `
-CREATE TABLE youtube_videos (
-  video_id      TEXT PRIMARY KEY,
-  title         TEXT NOT NULL,
-  source_url    TEXT,
-  publish_date  TEXT,
-  status        TEXT DEFAULT 'draft',
-  video_type    TEXT NOT NULL DEFAULT 'video',
-  thumbnail_url TEXT,
-  created_at    TEXT DEFAULT CURRENT_TIMESTAMP
-);
-CREATE TABLE content_changelog (
-  id                        INTEGER PRIMARY KEY AUTOINCREMENT,
-  video_id                  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  user_id                   TEXT NOT NULL DEFAULT 'dalton',
-  changed_at                TEXT NOT NULL,
-  change_type               TEXT NOT NULL CHECK (change_type IN ('title', 'thumbnail')),
-  old_value                 TEXT,
-  new_value                 TEXT,
-  ctr_before                REAL,
-  impressions_before        INTEGER,
-  avg_view_duration_before  INTEGER,
-  ctr_after                 REAL,
-  impressions_after         INTEGER,
-  avg_view_duration_after   INTEGER,
-  created_at                TEXT DEFAULT CURRENT_TIMESTAMP
-);
-`;
+const TENANT = { userId: 'dalton', uploadsPlaylistId: 'UUxxxx' };
+const OTHER = { userId: 'other', uploadsPlaylistId: 'UUyyyy' };
 
 // Lets a test attach title/thumbnail data to the shared, persistent
 // mockVideoStatuses handler for specific video IDs — this is how tests
@@ -39,10 +14,36 @@ CREATE TABLE content_changelog (
 // mocked playlistItems ("recent uploads") response.
 const videoSnippetOverrides = new Map<string, { title?: string; thumbnailUrl?: string }>();
 
+// Lets a test control the image bytes the persistent mockThumbnailImages
+// handler serves for a video ID (null = respond 404). Videos without an
+// entry get `img-<id>`, so by default every thumbnail is stable across syncs.
+const thumbnailImageOverrides = new Map<string, string | null>();
+
+function imageBody(videoId: string): string {
+  return thumbnailImageOverrides.has(videoId) ? (thumbnailImageOverrides.get(videoId) ?? '') : `img-${videoId}`;
+}
+
+function dataUrlFor(body: string): string {
+  return `data:image/jpeg;base64,${btoa(body)}`;
+}
+
+async function sha256Hex(body: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body)));
+  return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+// Stores a known thumbnail for a video, as if a previous sync had already
+// recorded it as the baseline.
+async function seedThumbnail(videoId: string, body: string) {
+  await env.DB.prepare(
+    `INSERT INTO video_thumbnails (video_id, image_hash, snapshot, updated_at) VALUES (?, ?, ?, '2026-01-01T00:00:00Z')`
+  )
+    .bind(videoId, await sha256Hex(body), dataUrlFor(body))
+    .run();
+}
+
 beforeAll(async () => {
-  for (const statement of SCHEMA.trim().split(';').map((s) => s.trim()).filter(Boolean)) {
-    await env.DB.prepare(statement).run();
-  }
+  await applySchema(env.DB);
   fetchMock.activate();
   fetchMock.disableNetConnect();
   // Persistent mocks for the /shorts/ redirect check and the videos.list status
@@ -51,12 +52,15 @@ beforeAll(async () => {
   // them once here covers every test below.
   mockShortsRedirect();
   mockVideoStatuses('private');
+  mockThumbnailImages();
 });
 
 beforeEach(async () => {
   await env.DB.exec('DELETE FROM content_changelog');
+  await env.DB.exec('DELETE FROM video_thumbnails');
   await env.DB.exec('DELETE FROM youtube_videos');
   videoSnippetOverrides.clear();
+  thumbnailImageOverrides.clear();
 });
 
 function mockPlaylistItems(
@@ -94,6 +98,22 @@ function mockShortsRedirect() {
     .get('https://www.youtube.com')
     .intercept({ path: /\/shorts\// })
     .reply(200, '')
+    .persist();
+}
+
+function mockThumbnailImages() {
+  fetchMock
+    .get('https://i.ytimg.com')
+    .intercept({ path: /\/vi\// })
+    .reply((opts) => {
+      const videoId = opts.path.split('/')[2];
+      if (thumbnailImageOverrides.get(videoId) === null) return { statusCode: 404, data: '' };
+      return {
+        statusCode: 200,
+        data: imageBody(videoId),
+        responseOptions: { headers: { 'content-type': 'image/jpeg' } },
+      };
+    })
     .persist();
 }
 
@@ -159,7 +179,7 @@ describe('syncYouTubeUploads', () => {
       { videoId: 'v3', title: 'Third', publishedAt: '2026-01-03T00:00:00Z' },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.inserted).toBe(3);
     expect(result.skipped).toBe(0);
 
@@ -182,7 +202,7 @@ describe('syncYouTubeUploads', () => {
       { videoId: 'v3', title: 'Third', publishedAt: '2026-01-03T00:00:00Z' },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.inserted).toBe(2);
     expect(result.skipped).toBe(1);
 
@@ -206,7 +226,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.skipped).toBe(1);
     expect(result.changelogged).toBe(1);
 
@@ -223,38 +243,85 @@ describe('syncYouTubeUploads', () => {
     });
   });
 
-  it('logs a changelog entry and updates the stored thumbnail_url when it changes', async () => {
+  it('updates a changed thumbnail_url without logging it as a thumbnail change', async () => {
+    // YouTube keeps the same URL when a thumbnail is replaced, and a URL can
+    // move (e.g. high -> maxres) without the image changing, so only the
+    // image bytes count as a change.
     await env.DB.prepare(
       `INSERT INTO youtube_videos (video_id, title, source_url, status, thumbnail_url) VALUES (?, ?, ?, 'draft', ?)`
     )
       .bind('v1', 'Same Title', 'https://www.youtube.com/watch?v=v1', 'https://img.example/old.jpg')
       .run();
+    await seedThumbnail('v1', 'img-v1');
+    videoSnippetOverrides.set('v1', { title: 'Same Title', thumbnailUrl: 'https://img.example/new.jpg' });
+    mockPlaylistItems([]);
 
-    mockPlaylistItems([
-      {
-        videoId: 'v1',
-        title: 'Same Title',
-        publishedAt: '2026-01-01T00:00:00Z',
-        thumbnailUrl: 'https://img.example/new.jpg',
-      },
-    ]);
-
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
-    expect(result.changelogged).toBe(1);
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+    expect(result.changelogged).toBe(0);
 
     const row = await env.DB.prepare('SELECT thumbnail_url FROM youtube_videos WHERE video_id = ?')
       .bind('v1')
       .first();
     expect(row).toEqual({ thumbnail_url: 'https://img.example/new.jpg' });
+  });
+
+  it('logs a thumbnail change with before/after snapshots when the image bytes change', async () => {
+    await env.DB.prepare(
+      `INSERT INTO youtube_videos (video_id, title, source_url, status, thumbnail_url) VALUES (?, ?, ?, 'live', ?)`
+    )
+      .bind('v1', 'Same Title', 'https://www.youtube.com/watch?v=v1', 'https://img.example/same.jpg')
+      .run();
+    await seedThumbnail('v1', 'old-image');
+    thumbnailImageOverrides.set('v1', 'new-image');
+    mockPlaylistItems([]);
+
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+    expect(result.changelogged).toBe(1);
 
     const { results } = await env.DB.prepare('SELECT * FROM content_changelog').all();
     expect(results).toHaveLength(1);
     expect(results[0]).toMatchObject({
       video_id: 'v1',
       change_type: 'thumbnail',
-      old_value: 'https://img.example/old.jpg',
-      new_value: 'https://img.example/new.jpg',
+      old_value: dataUrlFor('old-image'),
+      new_value: dataUrlFor('new-image'),
     });
+
+    const stored = await env.DB.prepare('SELECT image_hash, snapshot FROM video_thumbnails WHERE video_id = ?')
+      .bind('v1')
+      .first();
+    expect(stored).toEqual({ image_hash: await sha256Hex('new-image'), snapshot: dataUrlFor('new-image') });
+  });
+
+  it('records a baseline thumbnail the first time it sees a video, without logging a change', async () => {
+    mockPlaylistItems([{ videoId: 'v1', title: 'First', publishedAt: '2026-01-01T00:00:00Z' }]);
+
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+    expect(result.changelogged).toBe(0);
+
+    const stored = await env.DB.prepare('SELECT image_hash, snapshot FROM video_thumbnails WHERE video_id = ?')
+      .bind('v1')
+      .first();
+    expect(stored).toEqual({ image_hash: await sha256Hex('img-v1'), snapshot: dataUrlFor('img-v1') });
+  });
+
+  it('skips the thumbnail check without failing the sync when the image fetch fails', async () => {
+    await env.DB.prepare(
+      `INSERT INTO youtube_videos (video_id, title, source_url, status) VALUES (?, ?, ?, 'live')`
+    )
+      .bind('v1', 'Same Title', 'https://www.youtube.com/watch?v=v1')
+      .run();
+    await seedThumbnail('v1', 'old-image');
+    thumbnailImageOverrides.set('v1', null);
+    mockPlaylistItems([]);
+
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+    expect(result.changelogged).toBe(0);
+
+    const stored = await env.DB.prepare('SELECT image_hash FROM video_thumbnails WHERE video_id = ?')
+      .bind('v1')
+      .first();
+    expect(stored).toEqual({ image_hash: await sha256Hex('old-image') });
   });
 
   it('writes no changelog rows when title and thumbnail are unchanged', async () => {
@@ -263,6 +330,7 @@ describe('syncYouTubeUploads', () => {
     )
       .bind('v1', 'Same Title', 'https://www.youtube.com/watch?v=v1', 'https://img.example/same.jpg')
       .run();
+    await seedThumbnail('v1', 'img-v1');
 
     mockPlaylistItems([
       {
@@ -273,7 +341,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const { results } = await env.DB.prepare('SELECT * FROM content_changelog').all();
@@ -286,17 +354,19 @@ describe('syncYouTubeUploads', () => {
     )
       .bind('v1', 'Old Title', 'https://www.youtube.com/watch?v=v1', 'https://img.example/old.jpg')
       .run();
+    await seedThumbnail('v1', 'old-image');
+    thumbnailImageOverrides.set('v1', 'new-image');
 
     mockPlaylistItems([
       {
         videoId: 'v1',
         title: 'New Title',
         publishedAt: '2026-01-01T00:00:00Z',
-        thumbnailUrl: 'https://img.example/new.jpg',
+        thumbnailUrl: 'https://img.example/old.jpg',
       },
     ]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(2);
 
     const { results } = await env.DB.prepare('SELECT change_type FROM content_changelog ORDER BY change_type').all();
@@ -313,7 +383,7 @@ describe('syncYouTubeUploads', () => {
       },
     ]);
 
-    await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
 
     const row = await env.DB.prepare('SELECT thumbnail_url FROM youtube_videos WHERE video_id = ?')
       .bind('v1')
@@ -331,15 +401,17 @@ describe('syncYouTubeUploads', () => {
     )
       .bind('v-old', 'Old Title From Months Ago', 'https://www.youtube.com/watch?v=v-old', 'https://img.example/old.jpg')
       .run();
+    await seedThumbnail('v-old', 'old-image');
 
     videoSnippetOverrides.set('v-old', {
       title: 'Retitled Old Video',
       thumbnailUrl: 'https://img.example/retitled.jpg',
     });
+    thumbnailImageOverrides.set('v-old', 'retitled-image');
 
     mockPlaylistItems([{ videoId: 'v-new', title: 'Unrelated Recent Upload', publishedAt: '2026-01-05T00:00:00Z' }]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     // Both changes on v-old (title + thumbnail), found via reclassifyExisting.
     expect(result.changelogged).toBe(2);
 
@@ -354,7 +426,7 @@ describe('syncYouTubeUploads', () => {
       .bind('v-old')
       .all();
     expect(results).toEqual([
-      { change_type: 'thumbnail', old_value: 'https://img.example/old.jpg', new_value: 'https://img.example/retitled.jpg' },
+      { change_type: 'thumbnail', old_value: dataUrlFor('old-image'), new_value: dataUrlFor('retitled-image') },
       { change_type: 'title', old_value: 'Old Title From Months Ago', new_value: 'Retitled Old Video' },
     ]);
   });
@@ -371,7 +443,7 @@ describe('syncYouTubeUploads', () => {
 
     mockPlaylistItems([]);
 
-    const result = await syncYouTubeUploads(env.DB, 'fake-key', 'UUxxxx');
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
     expect(result.changelogged).toBe(0);
 
     const row = await env.DB.prepare('SELECT title, thumbnail_url FROM youtube_videos WHERE video_id = ?')
@@ -386,5 +458,64 @@ describe('syncYouTubeUploads', () => {
     expect(res.status).toBe(502);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBeTruthy();
+  });
+});
+
+describe('syncYouTubeUploads tenant isolation', () => {
+  async function insertVideo(userId: string, videoId: string, title: string) {
+    await env.DB.prepare(
+      `INSERT INTO youtube_videos (user_id, video_id, title, source_url, status) VALUES (?, ?, ?, ?, 'live')`
+    )
+      .bind(userId, videoId, title, `https://www.youtube.com/watch?v=${videoId}`)
+      .run();
+  }
+
+  const all = async (sql: string) => (await env.DB.prepare(sql).all()).results;
+
+  it("never touches another tenant's videos, and stamps what it writes", async () => {
+    await insertVideo('dalton', 'theirs', 'Original');
+    await insertVideo('other', 'own', 'Before');
+    await seedThumbnail('theirs', 'their-old-image');
+    thumbnailImageOverrides.set('theirs', 'their-new-image');
+    videoSnippetOverrides.set('theirs', { title: 'Changed upstream' });
+    videoSnippetOverrides.set('own', { title: 'After' });
+
+    const theirRows = () =>
+      Promise.all([
+        all(`SELECT * FROM youtube_videos WHERE video_id = 'theirs'`),
+        all(`SELECT * FROM video_thumbnails WHERE video_id = 'theirs'`),
+        all(`SELECT * FROM content_changelog WHERE video_id = 'theirs'`),
+      ]);
+    const before = await theirRows();
+
+    // The other tenant's playlist also lists a video dalton already has.
+    mockPlaylistItems([
+      { videoId: 'theirs', title: 'Changed upstream', publishedAt: '2026-01-01T00:00:00Z' },
+      { videoId: 'new', title: 'Brand New', publishedAt: '2026-02-01T00:00:00Z' },
+    ]);
+    const result = await syncYouTubeUploads(env.DB, 'fake-key', OTHER);
+
+    expect(result.inserted).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(await theirRows()).toEqual(before);
+    expect(await all(`SELECT video_id FROM youtube_videos WHERE user_id = 'other' ORDER BY video_id`)).toEqual([
+      { video_id: 'new' },
+      { video_id: 'own' },
+    ]);
+    expect(await all(`SELECT user_id, video_id FROM content_changelog`)).toEqual([
+      { user_id: 'other', video_id: 'own' },
+    ]);
+    expect(await all(`SELECT user_id, video_id FROM video_thumbnails WHERE video_id != 'theirs' ORDER BY video_id`)).toEqual([
+      { user_id: 'other', video_id: 'new' },
+      { user_id: 'other', video_id: 'own' },
+    ]);
+  });
+
+  it('runs the scheduled sync for the configured tenant', async () => {
+    mockPlaylistItems([{ videoId: 'cron1', title: 'From Cron', publishedAt: '2026-01-01T00:00:00Z' }]);
+
+    await worker.scheduled({} as ScheduledEvent, env as never, {} as ExecutionContext);
+
+    expect(await all(`SELECT user_id, video_id FROM youtube_videos`)).toEqual([{ user_id: 'dalton', video_id: 'cron1' }]);
   });
 });

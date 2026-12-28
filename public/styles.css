@@ -658,6 +658,22 @@ button.danger {
   cursor: pointer;
 }
 
+.change-diff {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.change-diff .change-old {
+  color: var(--text-dim);
+}
+
+.change-arrow {
+  color: var(--text-dim);
+}
+
 .image-lightbox-overlay {
   cursor: zoom-out;
 }
@@ -695,4 +711,69 @@ button.danger {
   #add-thumbnail-test-form > div:not(.variant-rows) {
     flex-wrap: wrap;
   }
+}
+
+/* Vlog Planner list (plans.html). Status colours for the stages that .draft,
+   .scheduled and .live above don't cover. */
+.badge.idea { background: rgba(167,139,250,.2); color: #a78bfa; }
+.badge.planning { background: rgba(91,140,255,.2); color: var(--accent); }
+.badge.filming { background: rgba(244,114,182,.2); color: #f472b6; }
+.badge.editing { background: rgba(45,212,191,.2); color: #2dd4bf; }
+.badge.archived { background: rgba(107,114,128,.2); color: var(--text-dim); }
+
+/* `button` rules above would otherwise win over .chip on <button> chips. */
+button.chip { background: var(--surface); color: var(--text-dim); border: 1px solid var(--border); border-radius: 999px; }
+button.chip.active { background: var(--accent); color: white; border-color: var(--accent); }
+
+button:disabled { opacity: 0.35; cursor: default; }
+
+.plan-toolbar { display: flex; justify-content: flex-end; margin-bottom: 16px; }
+/* The create/edit popup. `margin: auto` centres it, since `*` rules don't. */
+.plan-dialog { max-width: 420px; max-height: 90vh; margin: auto; color: var(--text); }
+.plan-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+.plan-dialog h2 { margin: 0; font-size: 18px; }
+.plan-form { display: flex; flex-direction: column; gap: 12px; }
+.plan-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.plan-form input { width: 100%; color-scheme: dark; }
+.plan-form .modal-actions { flex-wrap: wrap; }
+/* The `button` rule's display would otherwise override the hidden attribute. */
+.plan-form button[hidden] { display: none; }
+
+.now-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.now-strip:empty { display: none; }
+.now-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-width: 180px;
+  max-width: 260px;
+}
+.now-card .row-title { font-size: 14px; margin-top: 6px; }
+
+.plan-heading {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin: 20px 0 8px;
+}
+.plan-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.plan-moves { display: flex; flex-direction: column; gap: 4px; }
+.plan-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plan-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+.plan-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.plan-actions select { padding: 4px 8px; font-size: 12px; }
+
+@media (max-width: 768px) {
+  .plan-row { flex-wrap: wrap; }
+  .plan-actions { flex-basis: 100%; justify-content: flex-start; }
 }

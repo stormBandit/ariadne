@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ariadne — planner</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <nav class="app-nav">
+    <a class="nav-brand" href="/">Ariadne</a>
+    <div class="nav-links">
+      <a class="nav-link" href="/">Videos</a>
+      <a class="nav-link active" href="/plans">Planner</a>
+    </div>
+  </nav>
+
+  <div class="page page-wide">
+    <div class="plan-toolbar">
+      <button type="button" id="create-plan">Create Plan</button>
+    </div>
+    <div id="plan-error" class="error-text" role="alert"></div>
+
+    <div id="now-strip" class="now-strip"></div>
+
+    <div class="filters">
+      <input type="search" id="search" placeholder="Search by title, location, keyword or status..." />
+    </div>
+    <div class="filters" id="status-filters"></div>
+
+    <section id="pipeline-section">
+      <h2 class="plan-heading" id="pipeline-heading">Pipeline</h2>
+      <div id="pipeline-list"></div>
+    </section>
+    <section id="published-section">
+      <h2 class="plan-heading">Published</h2>
+      <div id="published-list"></div>
+    </section>
+    <div id="plans-empty" class="empty-state" style="display: none;"></div>
+  </div>
+
+  <dialog id="plan-dialog" class="modal plan-dialog" aria-labelledby="plan-dialog-title">
+    <form id="plan-form" class="plan-form">
+      <h2 id="plan-dialog-title">Create plan</h2>
+      <label>Working title <input type="text" id="plan-title" required /></label>
+      <label>Location <input type="text" id="plan-location" /></label>
+      <label>One-line idea <input type="text" id="plan-idea" /></label>
+      <label>Target post date <input type="date" id="plan-date" /></label>
+      <div id="plan-form-error" class="error-text" role="alert"></div>
+      <div class="modal-actions">
+        <button type="button" id="cancel-plan" class="secondary">Cancel</button>
+        <!-- Enter submits with the first submit button, so "Create plan" comes first. -->
+        <button type="submit" id="new-plan" data-status="planning">Create plan</button>
+        <button type="submit" id="new-idea" class="secondary" data-status="idea">Save as idea</button>
+        <button type="submit" id="save-plan">Save changes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="confirm-modal" class="modal-overlay" style="display: none;">
+    <div class="modal">
+      <p id="confirm-modal-message"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-cancel" class="secondary">Cancel</button>
+        <button type="button" id="confirm-modal-confirm" class="danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/utils.js"></script>
+  <script src="/plans.js"></script>
+  <script>initPlans();</script>
+</body>
+</html>

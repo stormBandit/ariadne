@@ -9,9 +9,9 @@
 <body>
   <nav class="app-nav">
     <a class="nav-brand" href="/">Ariadne</a>
-    <!-- Nav links intentionally empty until Phase 3 adds CTR Health as a second page.
-         A nav link with only one destination adds noise without value. -->
     <div class="nav-links">
+      <a class="nav-link" href="/">Videos</a>
+      <a class="nav-link" href="/plans">Planner</a>
       <!-- Phase 3: <a class="nav-link" href="/ctr-health">CTR Health</a> -->
     </div>
     <button id="sync-youtube" class="secondary small">Sync</button>
@@ -143,7 +143,7 @@
     <div data-tab-panel="changelog" style="display: none;">
       <div class="section">
         <h2 id="changelog-heading">Change History</h2>
-        <div class="empty-state">Changes to your live title and thumbnail are being tracked automatically. History will appear here.</div>
+        <div id="changelog-list"></div>
       </div>
     </div>
 

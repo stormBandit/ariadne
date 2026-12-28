@@ -9,9 +9,9 @@
 <body>
   <nav class="app-nav">
     <a class="nav-brand" href="/">Ariadne</a>
-    <!-- Nav links intentionally empty until Phase 3 adds CTR Health as a second page.
-         A nav link with only one destination adds noise without value. -->
     <div class="nav-links">
+      <a class="nav-link active" href="/">Videos</a>
+      <a class="nav-link" href="/plans">Planner</a>
       <!-- Phase 3: <a class="nav-link" href="/ctr-health">CTR Health</a> -->
     </div>
     <button id="sync-youtube" class="secondary small">Sync</button>
@@ -21,7 +21,7 @@
     <div id="sync-status" class="meta" style="margin-bottom: 12px;"></div>
 
     <div class="filters">
-      <input type="search" id="search" placeholder="Search by Title or Video ID..." />
+      <input type="search" id="search" placeholder="Search by Title, Tested Title or Video ID..." />
     </div>
     <div class="filters">
       <span class="chip active" data-type-filter="videos">Videos</span>

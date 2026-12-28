@@ -1,73 +1,14 @@
 import { env } from 'cloudflare:test';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { app } from './index';
-
-const SCHEMA = `
-CREATE TABLE youtube_videos (
-  video_id    TEXT PRIMARY KEY,
-  title       TEXT NOT NULL,
-  source_url  TEXT,
-  publish_date TEXT,
-  status      TEXT DEFAULT 'draft',
-  video_type  TEXT NOT NULL DEFAULT 'video',
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE links (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  type        TEXT NOT NULL,
-  label       TEXT,
-  url         TEXT NOT NULL,
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE messages (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id    TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  platform      TEXT,
-  trigger_word  TEXT,
-  message_body  TEXT NOT NULL,
-  created_at    TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE keywords (
-  id             INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id     TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  keyword        TEXT NOT NULL,
-  weighted_score INTEGER,
-  search_volume  TEXT CHECK (search_volume IS NULL OR search_volume IN ('Poor', 'Fair', 'Good', 'Great', 'Excellent')),
-  created_at     TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE tests (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
-  test_type   TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'inconclusive',
-  start_date  TEXT,
-  end_date    TEXT,
-  notes       TEXT,
-  created_at  TEXT DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE test_variants (
-  id                INTEGER PRIMARY KEY AUTOINCREMENT,
-  test_id           INTEGER REFERENCES tests(id) ON DELETE CASCADE,
-  value             TEXT NOT NULL,
-  watch_time_share  REAL,
-  created_at        TEXT DEFAULT CURRENT_TIMESTAMP
-);
-`;
+import { applySchema } from './test-schema';
 
 beforeAll(async () => {
-  const statements = SCHEMA.split(';').map((s) => s.trim()).filter(Boolean);
-  for (const statement of statements) {
-    await env.DB.prepare(statement).run();
-  }
+  await applySchema(env.DB);
 });
 
 beforeEach(async () => {
+  await env.DB.exec('DELETE FROM content_changelog');
   await env.DB.exec('DELETE FROM test_variants');
   await env.DB.exec('DELETE FROM tests');
   await env.DB.exec('DELETE FROM keywords');
@@ -186,6 +127,51 @@ describe('content endpoints', () => {
     expect(row.title_test_end_date).toBeNull();
     expect(row.thumbnail_test_status).toBe('conclusive');
     expect(row.thumbnail_test_end_date).toBe('2026-07-10');
+  });
+
+  it('includes title-test variants as test_titles so the dashboard search can match them', async () => {
+    const content = await createContent({ video_id: 'tt', title: 'Live Title' });
+    await app.request(
+      `/api/content/${content.video_id}/tests`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ test_type: 'title', variants: [{ value: 'Snorkelling Variant' }, { value: 'Other' }] }),
+      },
+      env
+    );
+    await app.request(
+      `/api/content/${content.video_id}/tests`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ test_type: 'thumbnail', variants: [{ value: 'data:image/jpeg;base64,xyz' }] }),
+      },
+      env
+    );
+
+    const rows = (await (await app.request('/api/content', {}, env)).json()) as any[];
+    const row = rows.find((r) => r.video_id === 'tt');
+    expect(row.test_titles.split('\n').sort()).toEqual(['Other', 'Snorkelling Variant']);
+  });
+
+  it('includes the change history newest-first, skipping initial thumbnail backfill rows', async () => {
+    const content = await createContent();
+    const insert = (changedAt: string, type: string, oldValue: string | null, newValue: string) =>
+      env.DB.prepare(
+        'INSERT INTO content_changelog (video_id, changed_at, change_type, old_value, new_value) VALUES (?, ?, ?, ?, ?)'
+      )
+        .bind(content.video_id, changedAt, type, oldValue, newValue)
+        .run();
+    await insert('2026-09-01T00:00:00Z', 'thumbnail', null, 'https://img.example/first.jpg');
+    await insert('2026-09-02T00:00:00Z', 'title', 'Old', 'New');
+    await insert('2026-09-03T00:00:00Z', 'thumbnail', 'data:old', 'data:new');
+
+    const body = (await (await app.request(`/api/content/${content.video_id}`, {}, env)).json()) as any;
+    expect(body.changelog.map((c: any) => [c.change_type, c.new_value])).toEqual([
+      ['thumbnail', 'data:new'],
+      ['title', 'New'],
+    ]);
   });
 
   it('fetches one content piece with its links and messages', async () => {

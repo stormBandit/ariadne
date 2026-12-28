@@ -1,5 +1,6 @@
 CREATE TABLE youtube_videos (
   video_id      TEXT PRIMARY KEY,     -- YouTube's own video ID, e.g. 'Xnk2Budn0zA'
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   title         TEXT NOT NULL,
   source_url    TEXT,                 -- original URL (e.g. the YouTube video URL)
   publish_date  TEXT,
@@ -11,6 +12,7 @@ CREATE TABLE youtube_videos (
 
 CREATE TABLE links (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
   type        TEXT NOT NULL, -- 'openinapp' (legacy, no longer creatable in the UI), 'creatorurls', 'affiliate', 'other'
   label       TEXT,
@@ -20,6 +22,7 @@ CREATE TABLE links (
 
 CREATE TABLE messages (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   content_id    TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
   platform      TEXT,         -- 'instagram', 'facebook', 'tiktok', etc.
   trigger_word  TEXT,         -- word someone DMs to trigger automation
@@ -29,6 +32,7 @@ CREATE TABLE messages (
 
 CREATE TABLE keywords (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   content_id     TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
   keyword        TEXT NOT NULL,
   weighted_score INTEGER, -- TubeBuddy "weighted overall score", out of 100
@@ -38,6 +42,7 @@ CREATE TABLE keywords (
 
 CREATE TABLE tests (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   content_id  TEXT REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
   test_type   TEXT NOT NULL,                       -- 'title', 'thumbnail'
   status      TEXT NOT NULL DEFAULT 'inconclusive', -- 'conclusive', 'inconclusive'
@@ -49,6 +54,7 @@ CREATE TABLE tests (
 
 CREATE TABLE test_variants (
   id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
   test_id           INTEGER REFERENCES tests(id) ON DELETE CASCADE,
   value             TEXT NOT NULL, -- title text, or thumbnail description/URL
   watch_time_share  REAL,          -- percentage, e.g. 62.0; null if inconclusive
@@ -78,3 +84,110 @@ CREATE TABLE content_changelog (
   avg_view_duration_after   INTEGER,  -- seconds
   created_at                TEXT DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Latest known thumbnail per video, used by the YouTube sync to detect
+-- thumbnail changes. YouTube serves a replaced thumbnail at the same URL, so
+-- youtube_videos.thumbnail_url can't reveal a change — the sync hashes the
+-- image bytes instead. `snapshot` is the image itself (mqdefault, as a data
+-- URL), kept because the old image disappears from YouTube's CDN once it's
+-- replaced; it becomes a changelog row's old_value when the next change lands.
+-- Kept out of youtube_videos so GET /api/content's `v.*` doesn't ship ~25KB
+-- of image data per row.
+CREATE TABLE video_thumbnails (
+  video_id    TEXT PRIMARY KEY REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL DEFAULT 'dalton',
+  image_hash  TEXT NOT NULL,  -- SHA-256 hex of the image bytes
+  snapshot    TEXT NOT NULL,  -- data:image/jpeg;base64,...
+  updated_at  TEXT NOT NULL
+);
+
+-- Every table carries user_id (see src/tenant.ts) and every query filters on it.
+CREATE INDEX IF NOT EXISTS idx_youtube_videos_user ON youtube_videos (user_id, publish_date);
+CREATE INDEX IF NOT EXISTS idx_links_content ON links (content_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_messages_content ON messages (content_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_keywords_content ON keywords (content_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_tests_content ON tests (content_id, user_id, test_type);
+CREATE INDEX IF NOT EXISTS idx_test_variants_test ON test_variants (test_id);
+CREATE INDEX IF NOT EXISTS idx_content_changelog_video ON content_changelog (video_id, user_id);
+
+-- Vlog Planner (PLAN.md "Phase P"). `videos` is the pre-publish lifecycle
+-- record, kept apart from youtube_videos because a plan exists before any
+-- YouTube ID does. These statements are repeated in scripts/p1-planner.sql.
+CREATE TABLE IF NOT EXISTS videos (
+  id                 TEXT PRIMARY KEY,   -- generated id, not a YouTube id
+  user_id            TEXT NOT NULL DEFAULT 'dalton',
+  working_title      TEXT NOT NULL,
+  status             TEXT NOT NULL DEFAULT 'idea' CHECK (status IN
+                       ('idea', 'planning', 'filming', 'editing', 'scheduled', 'live', 'archived')),
+  sequence_pos       REAL NOT NULL,      -- fractional ordering, so a move is normally a one-row write
+  location           TEXT,
+  region             TEXT,
+  one_line_idea      TEXT,
+  storyline_1        TEXT,
+  storyline_2        TEXT,
+  audience_note      TEXT,
+  target_length_sec  INTEGER,
+  target_post_date   TEXT,               -- kept separate from actual_live_date, never overwritten by it
+  actual_live_date   TEXT,
+  disclosure_flag    INTEGER NOT NULL DEFAULT 0, -- comped or sponsored stops
+  youtube_video_id   TEXT UNIQUE REFERENCES youtube_videos(video_id) ON DELETE SET NULL,
+  plan_json          TEXT NOT NULL DEFAULT '{}', -- the plan document, never selected by list queries
+  plan_version       INTEGER NOT NULL DEFAULT 1, -- optimistic concurrency for the document
+  created_at         TEXT DEFAULT CURRENT_TIMESTAMP,
+  updated_at         TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS plan_title_variants (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id           TEXT NOT NULL DEFAULT 'dalton',
+  video_id          TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  text              TEXT NOT NULL,
+  position          INTEGER NOT NULL DEFAULT 0,
+  is_test_candidate INTEGER NOT NULL DEFAULT 0,
+  is_winner         INTEGER NOT NULL DEFAULT 0
+);
+
+-- Deliberately separate from `keywords`, which hangs off a YouTube video.
+CREATE TABLE IF NOT EXISTS plan_keywords (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id     TEXT NOT NULL DEFAULT 'dalton',
+  video_id    TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  keyword     TEXT NOT NULL,
+  score       INTEGER,
+  volume      TEXT,
+  competition TEXT,
+  notes       TEXT,
+  is_anchor   INTEGER NOT NULL DEFAULT 0
+);
+
+-- Images live here, not on `videos`, so list queries never load them.
+CREATE TABLE IF NOT EXISTS plan_thumbnail_concepts (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id           TEXT NOT NULL DEFAULT 'dalton',
+  video_id          TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+  image_data        TEXT,   -- base64 data URL, about 50 KB at most
+  overlay_text      TEXT,
+  has_faces         INTEGER NOT NULL DEFAULT 0,
+  has_text_or_arrow INTEGER NOT NULL DEFAULT 0,
+  has_clear_subject INTEGER NOT NULL DEFAULT 0,
+  is_test_candidate INTEGER NOT NULL DEFAULT 0
+);
+
+-- A NULL user_id is a global template: visible to everyone, writable by no one.
+CREATE TABLE IF NOT EXISTS plan_templates (
+  id             TEXT PRIMARY KEY,
+  user_id        TEXT,
+  name           TEXT NOT NULL,
+  structure_json TEXT NOT NULL -- a plan document without item ids
+);
+
+CREATE INDEX IF NOT EXISTS idx_videos_user_status ON videos (user_id, status);
+CREATE INDEX IF NOT EXISTS idx_videos_user_sequence ON videos (user_id, sequence_pos);
+CREATE INDEX IF NOT EXISTS idx_plan_title_variants_video ON plan_title_variants (video_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_plan_keywords_video ON plan_keywords (video_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_plan_thumbnail_concepts_video ON plan_thumbnail_concepts (video_id, user_id);
+CREATE INDEX IF NOT EXISTS idx_plan_templates_user ON plan_templates (user_id);
+
+-- The default template. OR REPLACE so re-running the upgrade script picks up
+-- edits to it. Plans already created from it keep their own copy.
+INSERT OR REPLACE INTO plan_templates (id, user_id, name, structure_json) VALUES ('default', NULL, 'Default vlog plan', '{"schema":1,"hook_beats":[{"label":"0-7s confirm the click","script":"","shot_note":""},{"label":"7-25s establish and make it personal","script":"","shot_note":""},{"label":"25-30s open loop","script":"","shot_note":""}],"sections":[{"name":"Setup","target_sec":0,"transition_note":"","talking_points":[{"text":"Storyline 1: the surface mission","checked":false,"checked_at":null},{"text":"Storyline 2: why it matters to you","checked":false,"checked_at":null}],"shots":[{"kind":"vlog","text":"Thumbnail frame","must_get":true,"role":"thumbnail_frame","checked":false,"checked_at":null},{"kind":"broll","text":"Establishing shot of the location","must_get":false,"role":null,"checked":false,"checked_at":null}]},{"name":"First stop","target_sec":0,"transition_note":"","talking_points":[],"shots":[]},{"name":"Second stop","target_sec":0,"transition_note":"","talking_points":[],"shots":[]},{"name":"Payoff","target_sec":0,"transition_note":"","talking_points":[],"shots":[{"kind":"vlog","text":"Payoff reaction","must_get":true,"role":"payoff_reaction","checked":false,"checked_at":null}]},{"name":"Outro","target_sec":0,"transition_note":"","talking_points":[{"text":"Ask viewers a question","checked":false,"checked_at":null},{"text":"Tease the next video","checked":false,"checked_at":null}],"shots":[]}],"prepublish":[{"text":"Title front-loads the hook","checked":false},{"text":"Thumbnail has faces, text or an arrow, and a clear subject","checked":false},{"text":"Length is in the target range","checked":false},{"text":"Chapters and description added","checked":false},{"text":"Payoff lands","checked":false},{"text":"Disclosure done (spoken, description and paid-promotion toggle) if comped or sponsored","checked":false},{"text":"Outro asks a question and teases the next video","checked":false},{"text":"Logged after upload","checked":false}],"description_draft":"","tags":[]}');

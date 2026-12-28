@@ -68,6 +68,7 @@ async function initContentDetail() {
 
   renderLinks(content.links);
   renderMessages(content.messages);
+  renderChangelog(content.changelog);
 
   qs('add-link-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -436,6 +437,69 @@ async function initContentDetail() {
 
   setupTestSection('title-test', 'title', 'Title text');
   setupTestSection('thumbnail-test', 'thumbnail', 'Thumbnail image', 'file');
+
+  function renderChangelog(changes) {
+    const list = qs('changelog-list');
+    list.innerHTML = '';
+    if (changes.length === 0) {
+      list.innerHTML =
+        '<div class="empty-state">No changes detected yet — changes to your live title or thumbnail will appear here automatically after the next sync.</div>';
+      return;
+    }
+
+    for (const change of changes) {
+      const card = document.createElement('div');
+      card.className = 'test-card';
+
+      const top = document.createElement('div');
+      top.className = 'test-card-top';
+      const date = document.createElement('span');
+      date.className = 'test-card-dates';
+      date.textContent = formatDate(change.changed_at);
+      top.appendChild(date);
+      const badge = document.createElement('span');
+      badge.className = 'badge draft';
+      badge.textContent = change.change_type === 'title' ? 'Title changed' : 'Thumbnail changed';
+      top.appendChild(badge);
+      card.appendChild(top);
+
+      const diff = document.createElement('div');
+      diff.className = `change-diff change-diff-${change.change_type}`;
+      const arrow = document.createElement('span');
+      arrow.className = 'change-arrow';
+      arrow.textContent = '→';
+      if (change.change_type === 'thumbnail') {
+        for (const [i, value] of [change.old_value, change.new_value].entries()) {
+          const img = document.createElement('img');
+          img.className = 'variant-thumbnail';
+          img.src = value;
+          img.alt = i === 0 ? 'Previous thumbnail' : 'New thumbnail';
+          img.addEventListener('click', () => window.openImageLightbox(value, content.title));
+          diff.appendChild(img);
+          if (i === 0) diff.appendChild(arrow);
+        }
+      } else {
+        const oldTitle = document.createElement('s');
+        oldTitle.className = 'change-old';
+        oldTitle.textContent = change.old_value;
+        const newTitle = document.createElement('span');
+        newTitle.textContent = change.new_value;
+        diff.append(oldTitle, arrow, newTitle);
+      }
+      card.appendChild(diff);
+
+      // CTR before/after only means anything once both windows are filled in
+      // (Phase 3 OAuth) — hidden entirely until then.
+      if (change.ctr_before !== null && change.ctr_after !== null) {
+        const ctr = document.createElement('div');
+        ctr.className = 'notes';
+        ctr.textContent = `CTR ${change.ctr_before}% → ${change.ctr_after}%`;
+        card.appendChild(ctr);
+      }
+
+      list.appendChild(card);
+    }
+  }
 
   function renderLinks(links) {
     const list = qs('link-list');

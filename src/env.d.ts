@@ -5,3 +5,8 @@ declare module 'cloudflare:test' {
     YOUTUBE_UPLOADS_PLAYLIST_ID: string;
   }
 }
+
+declare module '*?raw' {
+  const content: string;
+  export default content;
+}

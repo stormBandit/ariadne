@@ -47,14 +47,18 @@ youtube_videos           links                     messages
 
 `video_id` is YouTube's own video ID (e.g. `Xnk2Budn0zA`) and is the table's primary key — there's no separate auto-incrementing surrogate ID. It's what the frontend uses directly in URLs (`/content?id=Xnk2Budn0zA`) and what `links.content_id`/`messages.content_id`/`keywords.content_id`/`tests.content_id` reference.
 
+`content_changelog` (not drawn above) holds auto-detected live title/thumbnail changes, written by the YouTube sync. Thumbnail changes are detected by hashing the image bytes, not by comparing `thumbnail_url` — YouTube keeps the same URL when a thumbnail is replaced. `video_thumbnails` stores each video's latest image hash plus a small snapshot (data URL), since the old image vanishes from YouTube's CDN once it's replaced; a thumbnail changelog row's `old_value`/`new_value` are those snapshots.
+
+Every table also has a `user_id` column (not drawn), and every query filters on it. `src/tenant.ts` decides who the current user is; until sign-in exists that is always `'dalton'`. A database created before this column existed needs `npx wrangler d1 execute ariadne --local --file=scripts/c1-tenancy.sql` once.
+
 `tests.test_type` is `'title'` or `'thumbnail'` — both currently share the `tests`/`test_variants` tables, with `test_variants.value` holding either the title text or a base64 thumbnail image depending on type. `tests.status` is `'conclusive'` or `'inconclusive'`; a test with no `end_date` yet is treated as still running by the UI.
 
 ## API endpoints
 
 | Method | Path | What it's for |
 |---|---|---|
-| `GET` | `/api/content` | List every video, newest-to-oldest by publish date — powers the dashboard view |
-| `GET` | `/api/content/:id` | Fetch one video (looked up by `video_id`) along with its links, messages, keywords, and title/thumbnail tests (with variants) — powers the detail view |
+| `GET` | `/api/content` | List every video, newest-to-oldest by publish date, with latest test status per type and `test_titles` (all title-test variants, for search) — powers the dashboard view |
+| `GET` | `/api/content/:id` | Fetch one video (looked up by `video_id`) along with its links, messages, keywords, title/thumbnail tests (with variants), and `changelog` (detected changes, newest first) — powers the detail view |
 | `PUT` | `/api/content/:id` | Update a video's fields (e.g. mark it `live` once published) |
 | `DELETE` | `/api/content/:id` | Delete a video — cascades to delete its links, messages, keywords, and tests |
 | `POST` | `/api/content/:id/links` | Attach a link to a content piece (CreatorURLs tracking link, affiliate link, etc.) |
@@ -68,6 +72,14 @@ youtube_videos           links                     messages
 | `PUT` | `/api/tests/:id` | Update a test's status/dates/notes and replace its variants wholesale |
 | `DELETE` | `/api/tests/:id` | Remove a test — cascades to delete its variants |
 | `POST` | `/api/sync/youtube` | Pulls recent uploads from the channel's uploads playlist into `youtube_videos` (also runs on a weekly cron) |
+| `GET` | `/api/plans` | List video plans in running order; `?q=` searches, `?status=` filters (archived is left out unless asked for, `all` includes it) |
+| `POST` | `/api/plans` | Create a plan or idea from a template |
+| `GET` | `/api/plans/:id` | Fetch one plan with its document, title variants, keywords and thumbnail concept details (no images) |
+| `PUT` / `DELETE` | `/api/plans/:id` | Update a plan's columns / delete it |
+| `POST` | `/api/plans/:id/move` | Reorder: `{before_id}` or `{after_id}` |
+| `POST` | `/api/plans/:id/duplicate` | Copy a plan as a new, unpublished one |
+
+The Vlog Planner page is `/plans`. Its tables (`videos`, `plan_*`) are separate from the ones drawn above; `videos.youtube_video_id` will link a plan to its published video. A database created before the planner needs `npx wrangler d1 execute ariadne --local --file=scripts/p1-planner.sql`.
 
 Planned, not yet implemented:
 
