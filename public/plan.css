@@ -1,0 +1,31 @@
+/* Plan detail page (plan.html): header, save state, conflict notice and the
+   Overview tab. .plan-fields and .plan-field are free for other tabs to use. */
+[hidden] { display: none !important; }
+
+#plan-heading-title { margin: 0 0 8px; font-size: 22px; overflow-wrap: anywhere; }
+.plan-header-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }
+.plan-view-link { margin-left: auto; }
+.save-state { font-size: 13px; color: var(--text-dim); }
+.save-state.unsaved { color: var(--scheduled); }
+.save-state.failed { color: #dc2626; }
+.plan-conflict {
+  border: 1px solid var(--scheduled);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.plan-conflict p { margin: 0 0 10px; }
+.plan-conflict button { margin-right: 8px; }
+
+.plan-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.plan-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); }
+.plan-field.wide { grid-column: 1 / -1; }
+.plan-field input, .plan-field select, .plan-field textarea { width: 100%; color-scheme: dark; font-family: inherit; }
+.plan-field textarea { resize: vertical; min-height: 64px; }
+
+@media (max-width: 768px) {
+  .plan-fields { grid-template-columns: minmax(0, 1fr); }
+  /* 16px stops iOS zooming the page when a field is focused. */
+  .plan-field input, .plan-field select, .plan-field textarea { font-size: 16px; }
+}

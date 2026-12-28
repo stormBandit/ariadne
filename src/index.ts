@@ -1,4 +1,8 @@
 import { Hono } from 'hono';
+import { planDoc } from './plan-doc';
+import { planFieldsheet } from './plan-fieldsheet';
+import { planLink } from './plan-link';
+import { planParts } from './plan-parts';
 import { planner } from './planner';
 import { listTenants, resolveTenant, type Tenant } from './tenant';
 import { syncYouTubeUploads } from './youtube';
@@ -379,6 +383,10 @@ app.post('/api/sync/youtube', async (c) => {
 });
 
 app.route('/api/plans', planner);
+app.route('/api/plans', planDoc);
+app.route('/api/plans', planParts);
+app.route('/api/plans', planFieldsheet);
+app.route('/api/plans', planLink);
 
 app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
