@@ -176,7 +176,7 @@ const Planner = (() => {
     } else {
       // Someone else changed the plan and there is nothing of ours to lose. If
       // this read fails, the old version makes the next save conflict.
-      await fetchPlan().catch(() => {});
+      await fetchPlan().then(() => void renderTab(), () => {});
     }
     return true;
   }
@@ -250,10 +250,11 @@ const Planner = (() => {
     }
     plan = Object.assign(fresh, fields);
     renderHeader();
-    await renderTab();
   }
 
-  const reload = () => enqueue(fetchPlan);
+  // The tab is re-rendered outside the queue: a render may call request(), which
+  // would otherwise wait behind the reload that is waiting for the render.
+  const reload = () => enqueue(fetchPlan).then(renderTab);
 
   function edit(mutate) {
     mutate(plan.doc);
@@ -343,6 +344,7 @@ const Planner = (() => {
         throw error;
       }
       qs('plan-error').textContent = '';
+      renderTab();
     });
   }
 
