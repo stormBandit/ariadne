@@ -329,7 +329,7 @@ async function initContentDetail() {
       for (const variant of test.variants) {
         const row = document.createElement('div');
         row.className = 'test-variant';
-        if (testType === 'thumbnail') {
+        if (testType === 'thumbnail' && isImageValue(variant.value)) {
           const img = document.createElement('img');
           img.className = 'variant-thumbnail';
           img.src = variant.value;

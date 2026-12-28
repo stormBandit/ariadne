@@ -1,0 +1,23 @@
+/* Test log page (test-log.html); shared styles are in styles.css. */
+.log-form { display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
+.log-form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-dim); min-width: 0; }
+.log-form input, .log-form select, #bulk-text { width: 100%; min-width: 0; color-scheme: dark; }
+.log-form > button { align-self: flex-start; }
+.log-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.log-option { display: flex; gap: 8px; margin-bottom: 6px; }
+.log-form .log-option input[type="number"] { width: 96px; flex: none; }
+.hint { margin: 0; font-size: 13px; color: var(--text-dim); line-height: 1.5; overflow-wrap: anywhere; }
+#bulk summary { cursor: pointer; font-size: 14px; color: var(--text-dim); margin-bottom: 8px; }
+#bulk .hint { margin-bottom: 8px; }
+.bulk-actions { display: flex; gap: 8px; margin-top: 8px; }
+.bulk-preview { list-style: none; padding: 0; font-size: 13px; overflow-wrap: anywhere; }
+.bulk-preview li { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.bulk-preview li.bad { color: #f87171; }
+.summary-group { margin-bottom: 12px; font-size: 14px; }
+.summary-group h3 { font-size: 13px; margin: 0 0 4px; }
+.summary-group ul { margin: 0; padding-left: 18px; }
+.log-card a { color: var(--accent); }
+.log-card .test-card-top { gap: 8px; }
+.log-card .test-variant span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.log-card .test-variant.won { font-weight: 600; }
+.log-card img { max-width: 156px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; }

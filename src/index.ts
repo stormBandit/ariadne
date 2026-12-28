@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { connectivity, UpstreamUnreachableError } from './connectivity';
 import { planner } from './planner';
 import { listTenants, resolveTenant, type Tenant } from './tenant';
+import { testLog } from './testlog';
 import { syncYouTubeUploads } from './youtube';
 
 type Bindings = {
@@ -384,6 +385,7 @@ app.post('/api/sync/youtube', async (c) => {
 
 app.route('/api/plans', planner);
 app.route('/api/connectivity', connectivity);
+app.route('/api/test-log', testLog);
 
 app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
 
