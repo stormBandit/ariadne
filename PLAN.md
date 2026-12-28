@@ -2,16 +2,17 @@
 
 ## Current Status
 
-Last updated: 2026-12-27
+Last updated: 2026-12-28
 In progress: review of PRs #1-#15, #17 and the combined "merge last" PR (GitHub). Nothing from this round is merged yet.
 Built, awaiting Dalton's testing (start at `docs/testing/00-start-here.md`): P2 plan editor, P3 field view and field
 sheet, P4 publish link and importer, C2 Google sign-in and Analytics pull, C3 test log and CTR Health, offline
 warning, batched sync. Combined branch: 255/255 tests pass.
 Next: Dalton's testing. Then: real Google credentials for C2, the real-phone test for the field sheet.
-Blocked on Dalton: Meta developer app (Instagram IG0), pricing (C4 billing).
-Outstanding: check the default template sections; decide on planner fields the importer found missing (verified
+Blocked on Dalton: Meta developer app (live checks for Instagram IG0; desk research under way).
+Outstanding: decide on planner fields the importer found missing (verified
 facts, pre-shoot to-dos, filming notes, review notes); the video page has no analytics block yet; before go-live
 reprovision remote D1 from `schema.sql` and test against the Workers CPU and subrequest limits.
+Last decision before launch: pricing (see "Final decision before launch: pricing" at the end of this file).
 
 **Local-first (Dalton, 2026-09-30):** the project is built and verified locally only (local D1, `npm run dev`,
 `npm test`) until Dalton decides to go live. Prod is out of scope. An old deploy of the `ariadne` Worker exists and
@@ -118,7 +119,8 @@ rather than the original assumptions.
     item ids and cleared checkboxes.
   - A "Create Plan" button on the list page opens a popup to create a plan or save an idea (Dalton, 2026-12-27).
     Until the P2 detail page exists, Edit uses the same popup for title, location, one-line idea and target date.
-  - **Default template (needs Dalton's check).** From the handoff: the three hook beats, the eight pre-publish
+  - **Default template (accepted for now by Dalton, 2026-12-28).** Keep it flexible. **If a field is ever
+    removed, ask Dalton first whether older records' data is moved somewhere (and where) or discarded.** From the handoff: the three hook beats, the eight pre-publish
     items, the thumbnail-frame and payoff-reaction shots. **Not from the handoff** (it names no walkthrough
     sections): Setup, First stop, Second stop, Payoff, Outro, the two storyline talking points, the establishing
     shot, and where the outro's "ask a question / tease the next video" points sit. All section target durations
@@ -773,8 +775,6 @@ what to build there. Until C2 lands, tenant resolution returns the single defaul
   that assert one user cannot read another's rows.
 - **Native test results:** the plan already notes the API doesn't expose native Test & Compare results, so import
   is manual entry (or screenshot upload) unless that changes. Verify this again before building.
-- **Pricing:** creators already pay roughly $20–$45/mo for comparable tools. A free tier for one channel plus a
-  ~$15–$29/mo paid tier and ~$49–$79/mo multi-channel/team tier is a starting hypothesis, not a decision.
 - **Hosting limits:** check Workers and D1 free-tier limits against expected per-customer usage before launch,
   since the $0 build will not stay $0 at scale.
 
@@ -1379,3 +1379,15 @@ npx wrangler d1 execute ariadne --remote --command "ALTER TABLE youtube_videos A
 - Verify current model/endpoint names (e.g. Gemini free-tier model) against live docs before hardcoding —
   planning docs (including this one) can go stale.
 - Multi-tenancy: no hardcoded channel IDs anywhere in code. All tables will gain a `user_id` column in Phase 3 before launch. Design queries now so adding `WHERE user_id = ?` is a one-line change per query rather than a schema redesign.
+
+---
+
+## Final decision before launch: pricing
+
+Deferred by Dalton (2026-12-28): this is the last decision needed before launch. Nothing earlier waits on it. C4 can
+be built with the free-tier limits and Stripe price IDs as configuration.
+
+- **Pricing:** creators already pay roughly $20–$45/mo for comparable tools. A free tier for one channel plus a
+  ~$15–$29/mo paid tier and ~$49–$79/mo multi-channel/team tier is a starting hypothesis, not a decision.
+
+To decide then: what a free user runs out of; the paid price, currency and billing period; whether there is a trial.
