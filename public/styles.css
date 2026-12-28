@@ -777,3 +777,11 @@ button:disabled { opacity: 0.35; cursor: default; }
   .plan-row { flex-wrap: wrap; }
   .plan-actions { flex-basis: 100%; justify-content: flex-start; }
 }
+
+/* Account page: overrides .content-table's dashboard column widths. */
+.analytics-table th:nth-child(n+2),
+.analytics-table td:nth-child(n+2) { min-width: 0; white-space: nowrap; }
+.analytics-table th:first-child,
+.analytics-table td:first-child { min-width: 180px; }
+/* The button styles set display, which would otherwise override `hidden`. */
+a.button[hidden], button[hidden] { display: none; }

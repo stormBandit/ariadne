@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ariadne · account</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <nav class="app-nav">
+    <a class="nav-brand" href="/">Ariadne</a>
+    <div class="nav-links">
+      <a class="nav-link" href="/?skip=1">Videos</a>
+      <a class="nav-link" href="/plans">Planner</a>
+    </div>
+    <button id="sign-out" type="button" class="secondary small">Sign out</button>
+  </nav>
+
+  <div class="page page-wide">
+    <div id="account-email" class="meta"></div>
+    <p id="account-error" class="error-text" role="alert"></p>
+
+    <div class="section">
+      <h2>YouTube analytics</h2>
+      <p id="connection-status">Loading…</p>
+      <p id="sync-progress" class="meta" role="status"></p>
+      <div class="filters">
+        <a id="connect-button" class="button" href="/auth/connect" hidden>Connect YouTube</a>
+        <button id="analytics-sync" type="button" hidden>Sync analytics</button>
+        <button id="disconnect-button" type="button" class="secondary" hidden>Disconnect</button>
+      </div>
+    </div>
+
+    <div class="section" id="channel-section" hidden>
+      <h2>Channel, last 28 days</h2>
+      <p id="channel-summary"></p>
+    </div>
+
+    <div class="table-scroll" id="analytics-wrap" hidden>
+      <table class="content-table analytics-table">
+        <thead>
+          <tr>
+            <th>Video</th>
+            <th>Impressions</th>
+            <th>CTR</th>
+            <th>Views</th>
+            <th>Watch hours</th>
+            <th>Avg view</th>
+            <th>Subs</th>
+            <th>Last synced</th>
+          </tr>
+        </thead>
+        <tbody id="analytics-body"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="confirm-modal" class="modal-overlay" style="display: none;">
+    <div class="modal">
+      <p id="confirm-modal-message">Are you sure?</p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-cancel" class="small secondary">Cancel</button>
+        <button type="button" id="confirm-modal-confirm" class="small danger">Disconnect</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/utils.js"></script>
+  <script src="/account.js"></script>
+  <script>initAccount();</script>
+</body>
+</html>

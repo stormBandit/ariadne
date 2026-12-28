@@ -511,3 +511,22 @@ function infoTip(text) {
     '<text x="7" y="11" text-anchor="middle" font-size="9" fill="currentColor">i</text></svg>';
   return wrap;
 }
+
+// With sign-in switched on, every page gets an Account link in the nav. With it
+// off (the default) nothing is added.
+(async function addAccountLink() {
+  const nav = document.querySelector('.nav-links');
+  if (!nav) return;
+  try {
+    const status = await api('/auth/status');
+    if (!status.signedIn) return;
+    const link = document.createElement('a');
+    link.className = 'nav-link';
+    if (window.location.pathname === '/account') link.classList.add('active');
+    link.href = '/account';
+    link.textContent = 'Account';
+    nav.appendChild(link);
+  } catch {
+    // The page works without the link.
+  }
+})();

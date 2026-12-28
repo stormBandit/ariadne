@@ -49,7 +49,7 @@ interface VideoDetails {
 // Resolves whether a video ID is a Short by following the /shorts/ redirect.
 // YouTube redirects /shorts/ID to /watch?v=ID for regular videos, and keeps
 // it on /shorts/ID for Shorts.
-async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
+export async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
   const res = await fetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'follow' });
   const isShort = res.url.includes('/shorts/');
   return {
