@@ -233,7 +233,7 @@ function buildTestTooltipBody(el, content, type, typeLabel, label) {
   for (const v of test.variants || []) {
     const row = document.createElement('div');
     row.className = 'test-tooltip-variant';
-    if (type === 'thumbnail') {
+    if (type === 'thumbnail' && isImageValue(v.value)) {
       const img = document.createElement('img');
       img.src = v.value;
       img.alt = '';
@@ -366,6 +366,12 @@ function compressImageToDataUrl(file, maxWidth = 640, maxHeight = 360, quality =
   });
 }
 
+// A thumbnail variant is an image (data URL or link) or, for results logged on
+// the test log page, a short description of the image.
+function isImageValue(value) {
+  return /^(data:image\/|https?:\/\/)/i.test(value || '');
+}
+
 function addVariantRow(container, placeholder, inputType = 'text', initial = null) {
   const row = document.createElement('div');
   row.className = 'variant-row';
@@ -387,7 +393,11 @@ function addVariantRow(container, placeholder, inputType = 'text', initial = nul
     placeholderText.textContent = 'Click here, then paste (⌘V) an image';
 
     function showValue(dataUrl) {
-      if (dataUrl) {
+      if (dataUrl && !isImageValue(dataUrl)) {
+        preview.style.display = 'none';
+        placeholderText.textContent = dataUrl;
+        placeholderText.style.display = '';
+      } else if (dataUrl) {
         preview.src = dataUrl;
         preview.style.display = '';
         placeholderText.style.display = 'none';
