@@ -1,7 +1,7 @@
 # Testing: start here
 
 ## Quickest route: try everything at once
-The `integration/all` branch has all 15 pieces merged.
+The `integration/all` branch has all 16 pieces merged.
 
 ```bash
 cd /Users/daltongraff/Desktop/Projects/ariadne
@@ -52,14 +52,15 @@ Running `c3-test-import.sql` twice stops with "duplicate column name"; that is h
 | #14 | Plan importer | `14-importer.md` |
 | #12 | Google sign-in (needs your Google credentials) | `05-c2-oauth.md` |
 | #15 | CTR Health (has sample data) | `15-ctr-health.md` |
+| #17 | Drag-and-drop on the planner list | `16-planner-drag.md` |
 
 Each document's setup switches to that piece's own branch; on `integration/all` you can skip the switch.
 
 ## Merging on GitHub
 1. #1 into `main`. Use merge commits, not squash, so the stacked PRs stay clean.
-2. #2, #3, #4, #5 and #12 sit on #1. #6 to #11, #13 and #14 sit on #5. #15 sits on #12.
+2. #2, #3, #4, #5 and #12 sit on #1. #6 to #11, #13, #14 and #17 sit on #5. #15 sits on #12.
 3. When a base branch is deleted after merging, GitHub re-points the PRs above it at `main`.
 4. Several of these PRs conflict with each other in `src/index.ts`, `src/youtube.ts`, the nav bar, `wrangler.toml` and
    `src/tenancy.test.ts`. The last PR, #16, holds the resolved versions. The simplest path: merge #1 (deleting its
-   branch), check that #16 now targets `main`, merge #16, then close any of #2 to #15 still showing as open. To leave
+   branch), check that #16 now targets `main`, merge #16, then close any of #2 to #15 and #17 still showing as open. To leave
    a piece out (for example the field sheet), say so first so the combined branch can be rebuilt without it.

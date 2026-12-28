@@ -3,12 +3,12 @@
 ## Current Status
 
 Last updated: 2026-12-27
-In progress: review of PRs #1-#15 and the combined "merge last" PR (GitHub). Nothing from this round is merged yet.
+In progress: review of PRs #1-#15, #17 and the combined "merge last" PR (GitHub). Nothing from this round is merged yet.
 Built, awaiting Dalton's testing (start at `docs/testing/00-start-here.md`): P2 plan editor, P3 field view and field
 sheet, P4 publish link and importer, C2 Google sign-in and Analytics pull, C3 test log and CTR Health, offline
 warning, batched sync. Combined branch: 255/255 tests pass.
 Next: Dalton's testing. Then: real Google credentials for C2, the real-phone test for the field sheet.
-Blocked on Dalton: SortableJS download (drag-and-drop), Meta developer app (Instagram IG0), pricing (C4 billing).
+Blocked on Dalton: Meta developer app (Instagram IG0), pricing (C4 billing).
 Outstanding: check the default template sections; decide on planner fields the importer found missing (verified
 facts, pre-shoot to-dos, filming notes, review notes); the video page has no analytics block yet; before go-live
 reprovision remote D1 from `schema.sql` and test against the Workers CPU and subrequest limits.
@@ -123,7 +123,8 @@ rather than the original assumptions.
     sections): Setup, First stop, Second stop, Payoff, Outro, the two storyline talking points, the establishing
     shot, and where the outro's "ask a question / tease the next video" points sit. All section target durations
     are 0.
-  - Drag-and-drop with vendored SortableJS is **not** done: it needs Dalton's yes to download the file.
+  - Drag-and-drop on the planner list uses SortableJS 1.15.7, vendored under `public/vendor/` (Dalton approved
+    the download, 2026-12-28).
 
 - **Parallel build of P2-P4, C2, C3 (2026-12-27).** Dalton asked for the remaining work in parallel, one PR per
   piece. Notable changes from the plan: the sync cron is now daily and re-checks 16 videos per run; CTR and
