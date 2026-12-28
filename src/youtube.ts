@@ -1,4 +1,5 @@
 import { upstreamFetch } from './connectivity';
+import { autoLinkPlan } from './plan-link';
 import type { Tenant } from './tenant';
 
 export interface YouTubeVideo {
@@ -406,6 +407,7 @@ export async function syncYouTubeUploads(
       )
       .run();
 
+    await autoLinkPlan(db, userId, video); // D1 only, never throws
     result.inserted++;
     result.insertedTitles.push(video.title);
   }
