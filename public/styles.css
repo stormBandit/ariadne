@@ -785,3 +785,11 @@ button:disabled { opacity: 0.35; cursor: default; }
 .analytics-table td:first-child { min-width: 180px; }
 /* The button styles set display, which would otherwise override `hidden`. */
 a.button[hidden], button[hidden] { display: none; }
+
+/* Keeps the nav on one line on a phone now that it has more links. */
+.nav-link { white-space: nowrap; }
+@media (max-width: 768px) {
+  .app-nav { padding: 12px; gap: 8px; }
+  .nav-links { flex-wrap: wrap; gap: 0; }
+  .nav-link { padding: 6px; }
+}

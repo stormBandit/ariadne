@@ -1,0 +1,71 @@
+/* CTR Health page only. */
+.ctr-page h1 { font-size: 22px; margin: 4px 0 16px; }
+
+.ctr-filters { align-items: flex-end; }
+.ctr-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-dim); }
+.ctr-filters label[hidden] { display: none; }
+.ctr-filters input, .ctr-filters select { color-scheme: dark; min-height: 36px; }
+.ctr-filters input[type="number"] { width: 130px; }
+.ctr-filters label.ctr-check { flex-direction: row; align-items: center; gap: 6px; min-height: 36px; font-size: 13px; }
+
+.ctr-summary { font-size: 13px; color: var(--text-dim); margin-bottom: 12px; }
+.ctr-average { font-size: 16px; font-weight: 600; color: var(--text); margin-bottom: 2px; }
+.ctr-key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.ctr-key .info-tip { margin-left: 0; }
+.ctr-key-duration { font-size: 12px; color: var(--text-dim); margin-left: auto; }
+.ctr-key-duration .info-tip { margin-left: 4px; }
+
+.badge.ctr-well_below { background: rgba(220,38,38,.18); color: #f87171; }
+.badge.ctr-slightly_below { background: rgba(234,179,8,.18); color: #facc15; }
+.badge.ctr-at_or_above { background: rgba(22,163,74,.2); color: #4ade80; }
+
+.ctr-list { list-style: none; margin: 0; padding: 0; }
+.ctr-row {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0 12px 10px;
+  border-bottom: 1px solid var(--border);
+  border-left: 4px solid transparent;
+}
+.ctr-row.ctr-well_below { border-left: 4px solid #dc2626; }
+.ctr-row.ctr-slightly_below { border-left: 4px dashed #eab308; }
+.ctr-row.ctr-at_or_above { border-left: 4px dotted #16a34a; }
+.ctr-row.ctr-dismissed { opacity: 0.55; }
+
+.ctr-thumb { flex: 0 0 140px; }
+.ctr-thumb img { width: 140px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; display: block; background: var(--border); }
+.ctr-main { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ctr-rank { font-size: 12px; color: var(--text-dim); margin-right: 6px; }
+.ctr-title { color: var(--text); font-weight: 600; text-decoration: none; }
+.ctr-title:hover { text-decoration: underline; }
+.ctr-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ctr-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 13px; color: var(--text-dim); }
+.ctr-strong { color: var(--text); font-weight: 600; }
+.ctr-side { flex: 0 0 120px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; text-align: right; }
+.ctr-missed { font-size: 22px; font-weight: 600; }
+.ctr-missed-label { font-size: 12px; color: var(--text-dim); margin-bottom: 4px; }
+
+/* The shared tooltip is centred above its icon, which runs off screen here.
+   Show it along the bottom of the window instead; also on tap. */
+.ctr-page .info-tip::after {
+  position: fixed;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: auto;
+  max-width: 420px;
+  margin: 0 auto;
+  transform: none;
+  visibility: hidden;
+}
+.ctr-page .info-tip:hover::after,
+.ctr-page .info-tip:focus::after { opacity: 1; visibility: visible; }
+
+@media (max-width: 768px) {
+  .ctr-row { flex-wrap: wrap; }
+  .ctr-thumb { flex-basis: 96px; }
+  .ctr-thumb img { width: 96px; }
+  .ctr-side { flex-basis: 100%; flex-direction: row; align-items: baseline; text-align: left; }
+  .ctr-side button { margin-left: auto; align-self: center; }
+  .ctr-key-duration { margin-left: 0; }
+}

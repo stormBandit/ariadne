@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ariadne — CTR health</title>
+  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/ctr-health.css" />
+</head>
+<body>
+  <nav class="app-nav">
+    <a class="nav-brand" href="/">Ariadne</a>
+    <div class="nav-links">
+      <a class="nav-link" href="/">Videos</a>
+      <a class="nav-link" href="/plans">Planner</a>
+      <a class="nav-link active" href="/ctr-health">CTR Health</a>
+    </div>
+  </nav>
+
+  <div class="page page-wide ctr-page">
+    <h1 id="ctr-heading">CTR Health</h1>
+
+    <div class="filters ctr-filters">
+      <label>Period
+        <select id="ctr-period">
+          <option value="7">Last 7 days</option>
+          <option value="28" selected>Last 28 days</option>
+          <option value="90">Last 90 days</option>
+          <option value="all">All data</option>
+          <option value="custom">Custom dates</option>
+        </select>
+      </label>
+      <label class="ctr-custom" hidden>From <input type="date" id="ctr-from" /></label>
+      <label class="ctr-custom" hidden>To <input type="date" id="ctr-to" /></label>
+      <label>Content
+        <select id="ctr-type">
+          <option value="all">Videos and Shorts</option>
+          <option value="video">Videos</option>
+          <option value="short">Shorts</option>
+        </select>
+      </label>
+      <label>Min. impressions <input type="number" id="ctr-min" min="0" step="100" value="1000" inputmode="numeric" /></label>
+      <label class="ctr-check"><input type="checkbox" id="ctr-show-dismissed" /> Show dismissed</label>
+    </div>
+
+    <div id="ctr-error" class="error-text" role="alert"></div>
+    <div id="ctr-summary" class="ctr-summary" aria-live="polite"></div>
+    <div id="ctr-key" class="ctr-key"></div>
+    <ol id="ctr-list" class="ctr-list"></ol>
+    <div id="ctr-empty" class="empty-state" style="display: none;"></div>
+  </div>
+
+  <script src="/utils.js"></script>
+  <script src="/ctr-health.js"></script>
+  <script>initCtrHealth();</script>
+</body>
+</html>
