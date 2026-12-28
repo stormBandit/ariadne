@@ -1,8 +1,8 @@
 import { env, fetchMock } from 'cloudflare:test';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import worker, { app } from './index';
 import { applySchema } from './test-schema';
-import { fetchRecentUploads, syncYouTubeUploads } from './youtube';
+import { fetchRecentUploads, RECLASSIFY_BATCH_SIZE, syncYouTubeUploads } from './youtube';
 
 const TENANT = { userId: 'dalton', uploadsPlaylistId: 'UUxxxx' };
 const OTHER = { userId: 'other', uploadsPlaylistId: 'UUyyyy' };
@@ -18,6 +18,9 @@ const videoSnippetOverrides = new Map<string, { title?: string; thumbnailUrl?: s
 // handler serves for a video ID (null = respond 404). Videos without an
 // entry get `img-<id>`, so by default every thumbnail is stable across syncs.
 const thumbnailImageOverrides = new Map<string, string | null>();
+
+// Video IDs the /shorts/ mock redirects to /watch, i.e. regular videos.
+const regularVideoIds = new Set<string>();
 
 function imageBody(videoId: string): string {
   return thumbnailImageOverrides.has(videoId) ? (thumbnailImageOverrides.get(videoId) ?? '') : `img-${videoId}`;
@@ -58,9 +61,11 @@ beforeAll(async () => {
 beforeEach(async () => {
   await env.DB.exec('DELETE FROM content_changelog');
   await env.DB.exec('DELETE FROM video_thumbnails');
+  await env.DB.exec('DELETE FROM video_sync_checks');
   await env.DB.exec('DELETE FROM youtube_videos');
   videoSnippetOverrides.clear();
   thumbnailImageOverrides.clear();
+  regularVideoIds.clear();
 });
 
 function mockPlaylistItems(
@@ -88,16 +93,18 @@ function mockPlaylistItemsError(status: number) {
     .reply(status, { error: 'mocked failure' });
 }
 
-// undici's mock reply never performs a real HTTP redirect, so res.url stays
-// on the requested /shorts/<id> URL — every test video therefore resolves
-// as video_type 'short'. None of the assertions below check video_type, so
-// this is just satisfying resolveVideoUrl's fetch, not modeling real
-// YouTube redirect behavior.
+// Answers the /shorts/ check the way YouTube does: 200 for a Short, a redirect
+// to /watch for a regular video. Videos default to Shorts.
 function mockShortsRedirect() {
   fetchMock
     .get('https://www.youtube.com')
     .intercept({ path: /\/shorts\// })
-    .reply(200, '')
+    .reply((opts) => {
+      const videoId = opts.path.split('/')[2];
+      if (!regularVideoIds.has(videoId)) return { statusCode: 200, data: '' };
+      const location = `https://www.youtube.com/watch?v=${videoId}`;
+      return { statusCode: 303, data: '', responseOptions: { headers: { location } } };
+    })
     .persist();
 }
 
@@ -156,8 +163,6 @@ describe('fetchRecentUploads', () => {
         videoId: 'abc123',
         title: 'Video One',
         publishedAt: '2026-01-01T00:00:00Z',
-        // mockShortsRedirect() never performs a real redirect, so every test
-        // video resolves as a short — see its comment above.
         sourceUrl: 'https://www.youtube.com/shorts/abc123',
         videoType: 'short',
         status: 'draft',
@@ -458,6 +463,114 @@ describe('syncYouTubeUploads', () => {
     expect(res.status).toBe(502);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBeTruthy();
+  });
+});
+
+describe('syncYouTubeUploads batching', () => {
+  // v000 is the newest; higher numbers are older.
+  async function seedVideos(count: number, userId = 'dalton', prefix = 'v') {
+    const ids = Array.from({ length: count }, (_, i) => `${prefix}${String(i).padStart(3, '0')}`);
+    await env.DB.batch(
+      ids.map((id, i) =>
+        env.DB.prepare(
+          `INSERT INTO youtube_videos (user_id, video_id, title, source_url, publish_date, status)
+           VALUES (?, ?, 'Title', ?, ?, 'live')`
+        ).bind(userId, id, `https://www.youtube.com/watch?v=${id}`, new Date(Date.UTC(2026, 0, 1) - i * 86400000).toISOString())
+      )
+    );
+    return ids;
+  }
+
+  const checkedIds = async () =>
+    (await env.DB.prepare('SELECT video_id FROM video_sync_checks ORDER BY video_id').all()).results.map(
+      (r) => r.video_id as string
+    );
+
+  async function sync() {
+    mockPlaylistItems([]);
+    return syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('stays under the 50 subrequest limit in the worst case: full recent page of regular videos', async () => {
+    await seedVideos(110);
+    const recent = Array.from({ length: 10 }, (_, i) => ({
+      videoId: `new${i}`,
+      title: `New ${i}`,
+      publishedAt: '2026-02-01T00:00:00Z',
+    }));
+    for (const v of recent) regularVideoIds.add(v.videoId);
+    for (let i = 0; i < 110; i++) regularVideoIds.add(`v${String(i).padStart(3, '0')}`);
+    mockPlaylistItems(recent);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    await syncYouTubeUploads(env.DB, 'fake-key', TENANT);
+
+    // Exact, so any new external call in the sync has to revisit the budget.
+    expect(fetchSpy).toHaveBeenCalledTimes(12 + 1 + 2 * RECLASSIFY_BATCH_SIZE);
+    expect(fetchSpy.mock.calls.length).toBeLessThanOrEqual(50);
+    // No followed redirects, which would be extra hidden subrequests.
+    for (const [url, init] of fetchSpy.mock.calls) {
+      if (String(url).includes('/shorts/')) expect(init?.redirect).toBe('manual');
+    }
+  });
+
+  it('checks every video over successive runs, then starts again with the oldest-checked', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const ids = await seedVideos(RECLASSIFY_BATCH_SIZE * 2 + 3);
+
+    vi.setSystemTime('2026-03-01T00:00:00Z');
+    const first = await sync();
+    expect(first).toMatchObject({ checked: RECLASSIFY_BATCH_SIZE, totalVideos: ids.length });
+    expect(await checkedIds()).toEqual(ids.slice(0, RECLASSIFY_BATCH_SIZE));
+
+    vi.setSystemTime('2026-03-02T00:00:00Z');
+    await sync();
+    vi.setSystemTime('2026-03-03T00:00:00Z');
+    await sync();
+    expect(await checkedIds()).toEqual(ids);
+
+    // The third run had 3 never-checked videos left and filled up with the
+    // oldest from run one, so the fourth continues from there.
+    vi.setSystemTime('2026-03-04T00:00:00Z');
+    await sync();
+    const { results } = await env.DB.prepare(
+      `SELECT video_id FROM video_sync_checks WHERE checked_at = '2026-03-04T00:00:00.000Z' ORDER BY video_id`
+    ).all();
+    expect(results.map((r) => r.video_id)).toEqual(ids.slice(RECLASSIFY_BATCH_SIZE - 3, RECLASSIFY_BATCH_SIZE * 2 - 3));
+  });
+
+  it('detects a change on a video that only a later batch reaches', async () => {
+    const ids = await seedVideos(RECLASSIFY_BATCH_SIZE + 1);
+    const last = ids[ids.length - 1];
+    videoSnippetOverrides.set(last, { title: 'Retitled' });
+
+    expect((await sync()).changelogged).toBe(0);
+    expect((await sync()).changelogged).toBe(1);
+  });
+
+  it('stores watch URLs for videos YouTube redirects away from /shorts/', async () => {
+    await seedVideos(2);
+    regularVideoIds.add('v000');
+
+    await sync();
+
+    const { results } = await env.DB.prepare('SELECT video_type FROM youtube_videos ORDER BY video_id').all();
+    expect(results).toEqual([{ video_type: 'video' }, { video_type: 'short' }]);
+  });
+
+  it("neither counts nor checks another tenant's videos", async () => {
+    await seedVideos(2);
+    await seedVideos(RECLASSIFY_BATCH_SIZE, 'other', 'o');
+
+    expect(await sync()).toMatchObject({ checked: 2, totalVideos: 2 });
+    expect(await checkedIds()).toEqual(['v000', 'v001']);
+    const { results } = await env.DB.prepare('SELECT DISTINCT user_id FROM video_sync_checks').all();
+    expect(results).toEqual([{ user_id: 'dalton' }]);
   });
 });
 
