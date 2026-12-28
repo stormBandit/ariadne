@@ -21,6 +21,8 @@ const TABLES = [
   'youtube_videos',
 ];
 
+const EMPTY_DOC = { schema: 1, hook_beats: [], sections: [], prepublish: [] };
+
 beforeAll(async () => {
   await applySchema(env.DB);
 });
@@ -69,8 +71,7 @@ async function seed(videoId: string, userId: string) {
   return { ...ids, planId };
 }
 
-// A plan with a row in each of its child tables. Only the plan itself has a
-// write endpoint so far.
+// A plan with a row in each of its child tables.
 async function seedPlan(userId: string) {
   const res = await call('POST', '/api/plans', { working_title: `Plan of ${userId}` }, userId);
   expect(res.status).toBe(201);
@@ -180,6 +181,13 @@ describe('tenant isolation', () => {
   it('404s every plan endpoint against another tenant and leaves their data untouched', async () => {
     const mine = await seedPlan('dalton');
     const theirs = await seedPlan('other');
+    const partId = async (table: string) =>
+      (await env.DB.prepare(`SELECT id FROM ${table} WHERE user_id = 'dalton'`).first<number>('id'))!;
+    const parts = {
+      titles: await partId('plan_title_variants'),
+      keywords: await partId('plan_keywords'),
+      thumbnails: await partId('plan_thumbnail_concepts'),
+    };
     const before = await dump();
 
     const attempts: Array<[string, string, unknown?]> = [
@@ -191,7 +199,20 @@ describe('tenant isolation', () => {
       ['POST', `/api/plans/${theirs}/move`, { after_id: mine }],
       ['POST', `/api/plans/${mine}/duplicate`],
       ['POST', '/api/plans', { working_title: 'Borrowed', template_id: 'tpl-dalton' }],
+      ['PUT', `/api/plans/${mine}/doc`, { base_version: 1, doc: EMPTY_DOC }],
+      ['PATCH', `/api/plans/${mine}/checks`, [{ id: 'x', checked: true }]],
+      ['POST', `/api/plans/${mine}/titles`, { text: 'hijack' }],
+      ['POST', `/api/plans/${mine}/keywords`, { keyword: 'hijack' }],
+      ['POST', `/api/plans/${mine}/thumbnails`, { overlay_text: 'hijack' }],
+      ['GET', `/api/plans/${mine}/thumbnails/${parts.thumbnails}/image`],
     ];
+    // Another tenant's row, addressed through their plan or through your own.
+    for (const [kind, partId] of Object.entries(parts)) {
+      for (const planId of [mine, theirs]) {
+        attempts.push(['PUT', `/api/plans/${planId}/${kind}/${partId}`, { is_test_candidate: 1, keyword: 'hijack' }]);
+        attempts.push(['DELETE', `/api/plans/${planId}/${kind}/${partId}`]);
+      }
+    }
     for (const [method, path, body] of attempts) {
       const res = await call(method, path, body, 'other');
       expect(res.status, `${method} ${path}`).toBe(404);

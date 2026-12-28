@@ -777,3 +777,8 @@ button:disabled { opacity: 0.35; cursor: default; }
   .plan-row { flex-wrap: wrap; }
   .plan-actions { flex-basis: 100%; justify-content: flex-start; }
 }
+
+/* A planner row or card opens its plan (plan.html). */
+.plan-row, .now-card { cursor: pointer; }
+.row-title a { color: inherit; text-decoration: none; }
+.row-title a:hover { text-decoration: underline; }

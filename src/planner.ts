@@ -22,7 +22,13 @@ const SELECT_COLUMNS = COLUMNS.map((c) => `v.${c}`).join(', ');
 const TEXT_FIELDS = ['location', 'region', 'one_line_idea', 'storyline_1', 'storyline_2', 'audience_note'];
 const DATE_FIELDS = ['target_post_date', 'actual_live_date'];
 
-type Body = Record<string, unknown>;
+// What a concept looks like in any response: never image_data, which only the
+// image route in plan-parts.ts returns.
+export const THUMBNAIL_COLUMNS = `id, video_id, overlay_text, has_faces, has_text_or_arrow, has_clear_subject,
+  is_test_candidate, image_data IS NOT NULL AS has_image`;
+
+export type PlanEnv = { Bindings: { DB: D1Database }; Variables: { tenant: Tenant } };
+export type Body = Record<string, unknown>;
 type Fields = Record<string, string | number | null>;
 
 // Picks the user-editable columns out of a request body. Absent keys stay
@@ -80,7 +86,7 @@ const ID_PREFIXES: Record<string, string> = {
 // Copies a plan document (or a template) with a fresh id on every list item and
 // every checkbox cleared. Ids are what the field sheet matches on, so two plans
 // must never share them.
-function freshDocument(value: unknown, listName?: string): unknown {
+export function freshDocument(value: unknown, listName?: string): unknown {
   if (Array.isArray(value)) return value.map((item) => freshDocument(item, listName));
   if (value === null || typeof value !== 'object') return value;
   const copy: Body = {};
@@ -128,14 +134,14 @@ async function positionNextTo(
   return insertAt + 0.5;
 }
 
-function findPlan(db: D1Database, userId: string, id: string) {
+export function findPlan(db: D1Database, userId: string, id: string) {
   return db
     .prepare(`SELECT ${SELECT_COLUMNS} FROM videos v WHERE v.id = ? AND v.user_id = ?`)
     .bind(id, userId)
     .first();
 }
 
-async function readPlan(db: D1Database, userId: string, id: string) {
+export async function readPlan(db: D1Database, userId: string, id: string) {
   const row = await db
     .prepare(`SELECT ${SELECT_COLUMNS}, v.plan_json FROM videos v WHERE v.id = ? AND v.user_id = ?`)
     .bind(id, userId)
@@ -150,20 +156,19 @@ async function readPlan(db: D1Database, userId: string, id: string) {
     keywords: await children('SELECT * FROM plan_keywords WHERE video_id = ? AND user_id = ? ORDER BY id'),
     // Metadata only: images are up to ~50 KB each.
     thumbnails: await children(
-      `SELECT id, video_id, overlay_text, has_faces, has_text_or_arrow, has_clear_subject, is_test_candidate
-       FROM plan_thumbnail_concepts WHERE video_id = ? AND user_id = ? ORDER BY id`
+      `SELECT ${THUMBNAIL_COLUMNS} FROM plan_thumbnail_concepts WHERE video_id = ? AND user_id = ? ORDER BY id`
     ),
   };
 }
 
-async function readBody(req: { json: () => Promise<unknown> }): Promise<Body | null> {
+export async function readBody(req: { json: () => Promise<unknown> }): Promise<Body | null> {
   const body = await req.json().catch(() => null);
   return body !== null && typeof body === 'object' && !Array.isArray(body) ? (body as Body) : null;
 }
 
-const INVALID_BODY = { error: 'request body must be a JSON object' };
+export const INVALID_BODY = { error: 'request body must be a JSON object' };
 
-export const planner = new Hono<{ Bindings: { DB: D1Database }; Variables: { tenant: Tenant } }>();
+export const planner = new Hono<PlanEnv>();
 
 // Without ?status= the archived plans are left out; ?status=all includes them.
 planner.get('/', async (c) => {
@@ -238,7 +243,7 @@ planner.get('/:id', async (c) => {
   return plan ? c.json(plan) : c.json({ error: 'not found' }, 404);
 });
 
-// Columns only. The plan document gets its own versioned endpoint in P2.
+// Columns only. The plan document has its own versioned endpoint (plan-doc.ts).
 planner.put('/:id', async (c) => {
   const { userId } = c.var.tenant;
   const id = c.req.param('id');
