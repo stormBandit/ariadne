@@ -3,17 +3,15 @@
 ## Current Status
 
 Last updated: 2026-12-27
-In progress: nothing. **P1 (Vlog Planner: tables, plan API, list page) is done** (2026-12-27).
-Completed: Core workflow; Auto-Changelog Steps 1-4; UI Revamp; C1 multi-tenancy; P1. 71/71 tests pass; coverage
-97.75% stmts / 93.91% branches / 95.83% funcs / 98.84% lines. Commits from `5d9508d` onward are local, not pushed.
-Next: **P2** (plan detail editor), then P3, P4, C2 (sign-in + YouTube Analytics OAuth), C3 (CTR Health), IG
-(optional Instagram module), C4 (billing). Wait for Dalton before starting each.
-Blocked on: nothing.
-Outstanding: Dalton to check the default template sections (see "What changed"); drag-and-drop reordering on the
-planner list (SortableJS not downloaded, needs Dalton's yes; up/down buttons work); an existing local database
-needs `scripts/p1-planner.sql` run once. A visual browser pass on the UI Revamp detail page and Change History tab
-has never been done. Before go-live: batch the YouTube sync (see "Go-live risk") and reprovision remote D1 from
-`schema.sql`.
+In progress: review of PRs #1-#15 and the combined "merge last" PR (GitHub). Nothing from this round is merged yet.
+Built, awaiting Dalton's testing (start at `docs/testing/00-start-here.md`): P2 plan editor, P3 field view and field
+sheet, P4 publish link and importer, C2 Google sign-in and Analytics pull, C3 test log and CTR Health, offline
+warning, batched sync. Combined branch: 255/255 tests pass.
+Next: Dalton's testing. Then: real Google credentials for C2, the real-phone test for the field sheet.
+Blocked on Dalton: SortableJS download (drag-and-drop), Meta developer app (Instagram IG0), pricing (C4 billing).
+Outstanding: check the default template sections; decide on planner fields the importer found missing (verified
+facts, pre-shoot to-dos, filming notes, review notes); the video page has no analytics block yet; before go-live
+reprovision remote D1 from `schema.sql` and test against the Workers CPU and subrequest limits.
 
 **Local-first (Dalton, 2026-09-30):** the project is built and verified locally only (local D1, `npm run dev`,
 `npm test`) until Dalton decides to go live. Prod is out of scope. An old deploy of the `ariadne` Worker exists and
@@ -126,6 +124,12 @@ rather than the original assumptions.
     shot, and where the outro's "ask a question / tease the next video" points sit. All section target durations
     are 0.
   - Drag-and-drop with vendored SortableJS is **not** done: it needs Dalton's yes to download the file.
+
+- **Parallel build of P2-P4, C2, C3 (2026-12-27).** Dalton asked for the remaining work in parallel, one PR per
+  piece. Notable changes from the plan: the sync cron is now daily and re-checks 16 videos per run; CTR and
+  impressions come from the YouTube Reporting API (the Analytics API does not expose them); the field sheet was
+  built before the real-phone test this plan asked for; the plan document gained optional `chapters` and prepublish
+  `kind`. Choices made where the spec was silent are listed in each document under `docs/testing/`.
 
 ---
 

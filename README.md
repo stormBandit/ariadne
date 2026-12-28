@@ -71,7 +71,7 @@ Every table also has a `user_id` column (not drawn), and every query filters on 
 | `POST` | `/api/content/:id/tests` | Log a title or thumbnail A/B test with its variants (title tests need ≥2 variants, thumbnail tests need ≥1) |
 | `PUT` | `/api/tests/:id` | Update a test's status/dates/notes and replace its variants wholesale |
 | `DELETE` | `/api/tests/:id` | Remove a test — cascades to delete its variants |
-| `POST` | `/api/sync/youtube` | Pulls recent uploads from the channel's uploads playlist into `youtube_videos` (also runs on a weekly cron) |
+| `POST` | `/api/sync/youtube` | Pulls recent uploads from the channel's uploads playlist into `youtube_videos` (re-checks 16 stored videos per run; also runs on a daily cron) |
 | `GET` | `/api/plans` | List video plans in running order; `?q=` searches, `?status=` filters (archived is left out unless asked for, `all` includes it) |
 | `POST` | `/api/plans` | Create a plan or idea from a template |
 | `GET` | `/api/plans/:id` | Fetch one plan with its document, title variants, keywords and thumbnail concept details (no images) |
@@ -113,3 +113,26 @@ Apply the schema to a fresh D1 database with:
 npx wrangler d1 execute ariadne --file=schema.sql          # local
 npx wrangler d1 execute ariadne --remote --file=schema.sql # production
 ```
+
+## Added in the P2-C3 round
+
+| Page | What it is |
+|---|---|
+| `/plan?id=…` | Plan editor (tabs), `&view=field` for the phone view |
+| `/test-log` | Log title and thumbnail test results |
+| `/ctr-health` | Videos ranked by missed clicks |
+| `/login`, `/account` | Google sign-in, off until configured |
+
+| Endpoint | What it does |
+|---|---|
+| `PUT /api/plans/:id/doc`, `PATCH /api/plans/:id/checks` | Save the plan document and ticks |
+| `/api/plans/:id/titles`, `/keywords`, `/thumbnails` | Create, update, delete packaging parts |
+| `GET /api/plans/:id/field-sheet`, `POST …/field-sheet/import` | Offline field sheet |
+| `GET/POST/DELETE /api/plans/:id/link`, `POST …/promote-test` | Link a plan to a published video |
+| `GET/POST /api/test-log`, `POST /api/test-log/import` | Test log |
+| `GET /api/ctr-health`, `PUT/DELETE /api/ctr-health/dismissed/:videoId` | CTR Health |
+| `GET /api/connectivity` | Offline check; Sync returns 503 when YouTube is unreachable |
+| `/auth/*`, `/api/account*` | Sign-in and analytics (see `docs/testing/05-c2-oauth.md`) |
+
+Upgrade an existing local database with the scripts listed in `docs/testing/00-start-here.md`.
+Import markdown plans with `node scripts/import-plans.mjs <folder>` (dry run; add `--apply` to create).
