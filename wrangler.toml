@@ -20,4 +20,6 @@ YOUTUBE_UPLOADS_PLAYLIST_ID = "UUOXxphnIyUjdosgso0phlOQ" # channel ID with UC->U
 # Friday 20:00 UTC = 12:00 PST (UTC-8).
 # Workers cron does not observe DST: during PDT (UTC-7, ~mid-March to
 # early November) this fires at 1PM local instead of 12PM.
-crons = ["0 20 * * 5"]
+# The second is the daily analytics pull (a no-op until sign-in is configured);
+# it runs as its own invocation so it has its own subrequest budget.
+crons = ["0 20 * * 5", "0 9 * * *"]
