@@ -12,6 +12,13 @@ export interface YouTubeVideo {
 
 export class YouTubeApiError extends Error {}
 
+// Workers Free allows 50 external subrequests per invocation, redirect hops
+// included (D1 queries count against a separate 1,000 limit). One sync spends
+// up to 12 on recent uploads (1 playlistItems + 10 /shorts/ checks + 1
+// videos.list), then 1 videos.list + 2 per video below: 45 in total. Every
+// stored video is still checked, a batch at a time, oldest-checked first.
+export const RECLASSIFY_BATCH_SIZE = 16;
+
 interface PlaylistItemsResponse {
   items?: Array<{
     snippet?: {
@@ -46,12 +53,14 @@ interface VideoDetails {
   thumbnailUrl?: string;
 }
 
-// Resolves whether a video ID is a Short by following the /shorts/ redirect.
-// YouTube redirects /shorts/ID to /watch?v=ID for regular videos, and keeps
-// it on /shorts/ID for Shorts.
+// Resolves whether a video ID is a Short from the /shorts/ redirect. YouTube
+// redirects /shorts/ID to /watch?v=ID for regular videos, and keeps it on
+// /shorts/ID for Shorts. The redirect is read rather than followed, because a
+// followed hop would cost a second subrequest.
 async function resolveVideoUrl(videoId: string): Promise<{ sourceUrl: string; videoType: 'video' | 'short' }> {
-  const res = await fetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'follow' });
-  const isShort = res.url.includes('/shorts/');
+  const res = await fetch(`https://www.youtube.com/shorts/${videoId}`, { redirect: 'manual' });
+  const location = res.headers.get('location');
+  const isShort = !location || location.includes('/shorts/');
   return {
     sourceUrl: isShort ? `https://www.youtube.com/shorts/${videoId}` : `https://www.youtube.com/watch?v=${videoId}`,
     videoType: isShort ? 'short' : 'video',
@@ -146,6 +155,9 @@ export interface SyncResult {
   reclassified: number;
   changelogged: number;
   insertedTitles: string[];
+  // Stored videos this run re-checked for changes, out of the tenant's total.
+  checked: number;
+  totalVideos: number;
 }
 
 type ContentChange =
@@ -155,7 +167,9 @@ type ContentChange =
 
 interface ThumbnailSnapshot {
   hash: string;
-  dataUrl: string;
+  // Encoded only when the image needs storing: most checks find no change, and
+  // Workers Free allows just 10ms of CPU per invocation.
+  toDataUrl: () => string;
 }
 
 // YouTube serves a replaced thumbnail at the exact same URL
@@ -173,16 +187,19 @@ async function fetchThumbnailSnapshot(videoId: string): Promise<ThumbnailSnapsho
     const bytes = new Uint8Array(await res.arrayBuffer());
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     const hash = Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
-    let binary = '';
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
     const contentType = res.headers.get('content-type') || 'image/jpeg';
-    return { hash, dataUrl: `data:${contentType};base64,${btoa(binary)}` };
+    const toDataUrl = () => {
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+      return `data:${contentType};base64,${btoa(binary)}`;
+    };
+    return { hash, toDataUrl };
   } catch {
     return null;
   }
 }
 
-function upsertThumbnailStatement(db: D1Database, userId: string, videoId: string, snapshot: ThumbnailSnapshot) {
+function upsertThumbnailStatement(db: D1Database, userId: string, videoId: string, snapshot: { hash: string; dataUrl: string }) {
   return db
     .prepare(
       `INSERT INTO video_thumbnails (user_id, video_id, image_hash, snapshot, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -219,24 +236,35 @@ async function applyContentChanges(
   await db.batch(statements);
 }
 
-// Reclassifies every one of the tenant's stored videos (not just the ones fetchRecentUploads just
-// returned) by re-running the redirect check and re-fetching status, title,
-// and thumbnail from the API, updating any fields that have changed. This is
-// what catches a title/thumbnail edit on an old video that's long since
-// fallen out of the "recent uploads" window fetchRecentUploads looks at.
+// Reclassifies the tenant's stored videos (not just the ones fetchRecentUploads
+// just returned) by re-running the redirect check and re-fetching status, title,
+// and thumbnail, updating any fields that have changed. This is what catches a
+// title/thumbnail edit on an old video that's long since fallen out of the
+// "recent uploads" window fetchRecentUploads looks at.
+//
+// Each run takes one batch: never-checked videos first, then the ones checked
+// longest ago, so successive runs rotate through the whole library.
 async function reclassifyExisting(
   db: D1Database,
   apiKey: string,
   userId: string
-): Promise<{ reclassified: number; changelogged: number }> {
+): Promise<{ reclassified: number; changelogged: number; checked: number; totalVideos: number }> {
+  const total = await db
+    .prepare('SELECT COUNT(*) AS n FROM youtube_videos WHERE user_id = ?')
+    .bind(userId)
+    .first<{ n: number }>();
+
   const { results } = await db
     .prepare(
       `SELECT v.video_id, v.title, v.thumbnail_url, t.image_hash, t.snapshot
        FROM youtube_videos v
        LEFT JOIN video_thumbnails t ON t.video_id = v.video_id AND t.user_id = v.user_id
-       WHERE v.user_id = ?`
+       LEFT JOIN video_sync_checks c ON c.video_id = v.video_id AND c.user_id = v.user_id
+       WHERE v.user_id = ?
+       ORDER BY c.checked_at, v.publish_date DESC, v.video_id
+       LIMIT ?`
     )
-    .bind(userId)
+    .bind(userId, RECLASSIFY_BATCH_SIZE)
     .all<{
       video_id: string;
       title: string;
@@ -289,7 +317,7 @@ async function reclassifyExisting(
     }
     const snapshot = thumbnailMap.get(row.video_id);
     if (snapshot && row.image_hash && row.snapshot && snapshot.hash !== row.image_hash) {
-      changes.push({ type: 'thumbnail', oldValue: row.snapshot, newValue: snapshot.dataUrl, hash: snapshot.hash });
+      changes.push({ type: 'thumbnail', oldValue: row.snapshot, newValue: snapshot.toDataUrl(), hash: snapshot.hash });
     }
     if (changes.length > 0) {
       await applyContentChanges(db, userId, row.video_id, changes);
@@ -298,11 +326,22 @@ async function reclassifyExisting(
     // First time we've seen this video's thumbnail: record a baseline to diff
     // future syncs against. Nothing to log — there's no "before" yet.
     if (snapshot && !row.image_hash) {
-      await upsertThumbnailStatement(db, userId, row.video_id, snapshot).run();
+      const baseline = { hash: snapshot.hash, dataUrl: snapshot.toDataUrl() };
+      await upsertThumbnailStatement(db, userId, row.video_id, baseline).run();
     }
+
+    // Stamped even if the image fetch failed, so one broken video can't hold
+    // its place at the front of the queue. It is retried on the next pass.
+    await db
+      .prepare(
+        `INSERT INTO video_sync_checks (user_id, video_id, checked_at) VALUES (?, ?, ?)
+         ON CONFLICT (video_id) DO UPDATE SET checked_at = excluded.checked_at`
+      )
+      .bind(userId, row.video_id, new Date().toISOString())
+      .run();
   }
 
-  return { reclassified, changelogged };
+  return { reclassified, changelogged, checked: results.length, totalVideos: total?.n ?? 0 };
 }
 
 export async function syncYouTubeUploads(
@@ -319,6 +358,8 @@ export async function syncYouTubeUploads(
     reclassified: 0,
     changelogged: 0,
     insertedTitles: [],
+    checked: 0,
+    totalVideos: 0,
   };
 
   for (const video of videos) {
@@ -334,7 +375,7 @@ export async function syncYouTubeUploads(
       if (existing.user_id !== userId) continue;
 
       // Thumbnail changes are detected by reclassifyExisting below, which
-      // checks every stored video (this one included).
+      // reaches every stored video (this one included) over successive runs.
       const changes: ContentChange[] = [];
       if (video.title !== existing.title) {
         changes.push({ type: 'title', oldValue: existing.title, newValue: video.title });
@@ -371,6 +412,8 @@ export async function syncYouTubeUploads(
   const reclassifyResult = await reclassifyExisting(db, apiKey, userId);
   result.reclassified = reclassifyResult.reclassified;
   result.changelogged += reclassifyResult.changelogged;
+  result.checked = reclassifyResult.checked;
+  result.totalVideos = reclassifyResult.totalVideos;
 
   return result;
 }

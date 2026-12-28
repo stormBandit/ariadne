@@ -101,6 +101,16 @@ CREATE TABLE video_thumbnails (
   updated_at  TEXT NOT NULL
 );
 
+-- When the YouTube sync last re-checked each video. One run can only check a
+-- batch (Workers Free subrequest limit), so it takes the oldest-checked first.
+-- No row means never checked. Its own table so existing databases can add it
+-- with a re-runnable script (scripts/sync-batching.sql).
+CREATE TABLE IF NOT EXISTS video_sync_checks (
+  video_id   TEXT PRIMARY KEY REFERENCES youtube_videos(video_id) ON DELETE CASCADE,
+  user_id    TEXT NOT NULL DEFAULT 'dalton',
+  checked_at TEXT NOT NULL
+);
+
 -- Every table carries user_id (see src/tenant.ts) and every query filters on it.
 CREATE INDEX IF NOT EXISTS idx_youtube_videos_user ON youtube_videos (user_id, publish_date);
 CREATE INDEX IF NOT EXISTS idx_links_content ON links (content_id, user_id);

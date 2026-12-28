@@ -17,7 +17,7 @@ YOUTUBE_CHANNEL_ID = "UCOXxphnIyUjdosgso0phlOQ"          # public, reference onl
 YOUTUBE_UPLOADS_PLAYLIST_ID = "UUOXxphnIyUjdosgso0phlOQ" # channel ID with UC->UU swap; verified to resolve via the channel page
 
 [triggers]
-# Friday 20:00 UTC = 12:00 PST (UTC-8).
-# Workers cron does not observe DST: during PDT (UTC-7, ~mid-March to
-# early November) this fires at 1PM local instead of 12PM.
-crons = ["0 20 * * 5"]
+# Daily 20:00 UTC = 12:00 PST (UTC-8); 1PM local during PDT, since Workers cron
+# does not observe DST. Daily because one run can only check a batch of videos
+# (see RECLASSIFY_BATCH_SIZE in src/youtube.ts): about 110 videos take 7 runs.
+crons = ["0 20 * * *"]
