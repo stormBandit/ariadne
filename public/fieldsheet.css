@@ -1,0 +1,15 @@
+/* Field sheet export/import panel in the plan page header (fieldsheet.js). */
+.fs-panel { margin-bottom: 16px; font-size: 14px; }
+.fs-panel summary { cursor: pointer; color: var(--accent); padding: 6px 0; }
+.fs-panel[open] { border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px 12px; }
+.fs-hint { margin: 8px 0; color: var(--text-dim); }
+.fs-label { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; color: var(--text-dim); }
+.fs-label input, .fs-label textarea { width: 100%; max-width: 100%; color-scheme: dark; font-family: inherit; }
+.fs-label textarea { resize: vertical; }
+#fs-result { margin: 8px 0 0; overflow-wrap: anywhere; }
+#fs-result:empty { margin: 0; }
+
+@media (max-width: 768px) {
+  .fs-label textarea { font-size: 16px; }
+  .fs-panel button.small { min-height: 44px; }
+}
